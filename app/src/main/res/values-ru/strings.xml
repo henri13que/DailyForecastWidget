@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Daily Forecast Widget</string>
+    <string name="title_constructor_settings">Настройки виджета-конструктора</string>
+    <string name="widget_theme">Тема виджета:</string>
+    <string name="temperature_unit">Единицы температуры:</string>
+    <string name="pressure_unit">Единицы давления:</string>
+    <string name="wind_unit">Единицы ветра:</string>
+    <string name="favorite_cities">Избранные города:</string>
+    <string name="refresh_weather">Обновить данные погоды</string>
+
+    <string name="widget_standard_label">Прогноз погоды (4×2 График)</string>
+    <string name="widget_standard_description">График температуры и осадков на 5 дней и по часам, AQI, восход/закат и переключение городов.</string>
+    <string name="widget_compact_label">Прогноз погоды Компакт (2×1 / 4×1)</string>
+    <string name="widget_compact_description">Текущая погода и мини-график на 6 часов для главного экрана и экрана блокировки.</string>
+    <string name="widget_expanded_label">Прогноз погоды 4×3 (Воздух и Ветер)</string>
+    <string name="widget_expanded_description">Подробный график прогноза, качество воздуха AQI, пыльца и роза ветров.</string>
+</resources>
