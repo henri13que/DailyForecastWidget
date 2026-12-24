@@ -12,7 +12,7 @@ val localProps = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
-// Upload key for Google Play: see "Релиз для Google Play" in README.md. Never commit this file.
+// Upload key for Google Play: see docs/google-play-release.md. Never commit this file.
 val signingProps = Properties().apply {
     val file = rootProject.file("keystore.properties")
     if (file.exists()) file.inputStream().use { load(it) }
@@ -28,7 +28,8 @@ android {
 
     defaultConfig {
         // Permanent once published on Google Play. The namespace above only names the code.
-        applicationId = "io.github.henri13que.dailyforecast"
+        // -PappId=com.example.wuwidget builds an update for the app installed before the id changed.
+        applicationId = providers.gradleProperty("appId").getOrElse("io.github.henri13que.dailyforecast")
         minSdk = 26
         targetSdk = 37
         versionCode = 33

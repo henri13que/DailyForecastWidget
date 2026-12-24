@@ -51,7 +51,15 @@ data class CityItem(
     val timezone: String = "",
     /** Found with the location button; a new position replaces only this city. */
     val isGps: Boolean = false
-)
+) {
+    /** The name is only the coordinates, because the place could not be named yet. */
+    internal val hasPlaceholderName: Boolean
+        get() = name.isBlank() || name == geocode || name == gpsPlaceholder(geocode)
+
+    internal companion object {
+        fun gpsPlaceholder(geocode: String) = "GPS ($geocode)"
+    }
+}
 
 data class DailyWidgetStateV2(
     val cities: List<CityItem> = listOf(CityItem("Санкт-Петербург", "59.93,30.31", "Europe/Moscow")),

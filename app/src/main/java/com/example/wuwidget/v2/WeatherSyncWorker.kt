@@ -12,6 +12,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.wuwidget.BuildConfig
+import com.example.wuwidget.PlaceNames
 import com.example.wuwidget.data.DayForecastItem
 import com.example.wuwidget.data.ForecastChartPoint
 import com.example.wuwidget.data.HourForecastItem
@@ -228,6 +229,7 @@ class WeatherSyncWorker(
                 HourForecastItem(
                     timeLabel = timestamp.substringAfter("T", "00:00").take(5),
                     temp = hour,
+                    exactTemp = hourly.temperature?.getOrNull(index),
                     windSpeed = hourly.windSpeed?.getOrNull(index)?.roundToInt() ?: 0,
                     windDirDeg = hourly.windDirection?.getOrNull(index)?.roundToInt() ?: 0,
                     precipChance = hourly.precipitationProbability?.getOrNull(index)?.roundToInt()?.coerceIn(0, 100) ?: 0,
@@ -259,6 +261,7 @@ class WeatherSyncWorker(
                             timeLabel = time.substringAfter("T", "00:00").take(5),
                             temperature = hourly.temperature?.getOrNull(index)?.roundToInt()
                                 ?: dailyItems[dayIndex].let { if (hour in 7..18) it.tempMax else it.tempMin },
+                            exactTemperature = hourly.temperature?.getOrNull(index),
                             precipChance = hourly.precipitationProbability?.getOrNull(index)?.roundToInt()?.coerceIn(0, 100) ?: 0,
                             isNight = WeatherTimeUtils.isNightAtTime(hour, 0, daySunrise, daySunset),
                             precipMm = ((hourly.rain?.getOrNull(index) ?: 0.0) +
@@ -268,7 +271,9 @@ class WeatherSyncWorker(
                     }
             }
 
-            val resolvedName = wuPointResp?.getSettlementName()?.takeIf { it.isNotBlank() } ?: activeCity.name
+            val resolvedName = wuPointResp?.getSettlementName()?.takeIf { it.isNotBlank() }
+                ?: (if (activeCity.hasPlaceholderName) PlaceNames.find(appContext, activeCity.geocode, isEn) else null)
+                ?: activeCity.name
             val alertMessage = wuAlertResp?.alerts?.firstOrNull()?.let {
                 it.headlineText ?: it.eventDescription
             }?.takeIf { it.isNotBlank() }.orEmpty()

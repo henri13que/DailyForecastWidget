@@ -62,12 +62,12 @@ internal object ForecastSummary {
     }
 
     /** Places from 0 (bottom) to 1 (top) that use the full height even when the temperature hardly changes. */
-    fun temperatureShares(temperatures: List<Int>): List<Float> {
+    fun temperatureShares(temperatures: List<Double>): List<Float> {
         val lowest = temperatures.minOrNull() ?: return emptyList()
         val range = temperatures.max() - lowest
         // One degree takes the middle half, and an even temperature stays in the middle.
-        val shown = maxOf(range, 2)
-        return temperatures.map { (it - lowest + (shown - range) / 2f) / shown }
+        val shown = maxOf(range, 2.0)
+        return temperatures.map { ((it - lowest + (shown - range) / 2) / shown).toFloat() }
     }
 
     /** When precipitation starts, or when it stops if the first forecast hour is already wet. */
@@ -124,13 +124,13 @@ internal object ForecastSummary {
 
     /**
      * Index of the highest and the lowest temperature in every group (a day, or the whole period), as index to "is high".
-     * A flat group has only a high.
+     * A group that is flat when rounded has only a high.
      */
-    fun extremes(temperatures: List<Int>, group: (Int) -> Int = { 0 }): List<Pair<Int, Boolean>> =
+    fun extremes(temperatures: List<Double>, group: (Int) -> Int = { 0 }): List<Pair<Int, Boolean>> =
         temperatures.indices.groupBy(group).values.flatMap { indices ->
             val high = indices.maxBy { temperatures[it] }
             val low = indices.minBy { temperatures[it] }
-            if (temperatures[high] == temperatures[low]) listOf(high to true) else listOf(high to true, low to false)
+            if (temperatures[high].roundToInt() == temperatures[low].roundToInt()) listOf(high to true) else listOf(high to true, low to false)
         }
 
     private fun isWet(hour: HourForecastItem) = hour.precipMm >= WET_THRESHOLD || hour.snowCm >= WET_THRESHOLD

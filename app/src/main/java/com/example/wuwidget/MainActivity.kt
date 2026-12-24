@@ -181,10 +181,11 @@ class MainActivity : ComponentActivity() {
                                     placeName = pointResp.getSettlementName() ?: ""
                                 } catch (_: Exception) {}
                             }
+                            if (placeName.isBlank()) placeName = PlaceNames.find(context, newGeo, isEnNow).orEmpty()
 
                             updateLocation { current ->
                                 if (current.activeCity.geocode != requestedCity) return@updateLocation current
-                                current.withGpsCity(placeName.ifBlank { "GPS ($newGeo)" }, newGeo)
+                                current.withGpsCity(placeName.ifBlank { CityItem.gpsPlaceholder(newGeo) }, newGeo)
                                     .copy(apiKeyOverride = apiKey.trim(), lastError = "")
                             }
 

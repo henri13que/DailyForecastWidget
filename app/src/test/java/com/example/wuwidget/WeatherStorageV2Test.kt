@@ -149,6 +149,16 @@ class WeatherStorageV2Test {
         assertEquals("C", atSavedCity.activeCity.name)
     }
 
+    @Test
+    fun onlyCoordinatesAreReplacedByAPlaceName() {
+        assertTrue(CityItem("1,2", "1,2").hasPlaceholderName)
+        assertTrue(CityItem(CityItem.gpsPlaceholder("1,2"), "1,2", isGps = true).hasPlaceholderName)
+        assertFalse(CityItem("Home", "1,2").hasPlaceholderName)
+        assertEquals("Town", PlaceNames.choose(listOf(listOf(null, "District", "Region"), listOf("Town", null, null))))
+        assertEquals("District", PlaceNames.choose(listOf(listOf(" ", "District", "Region"))))
+        assertEquals(null, PlaceNames.choose(emptyList()))
+    }
+
     private val day = DayForecastItem(
         label = "NOW", tempMax = 10, tempMin = 0, windSpeed = 1, windDirDeg = 0, precipChance = 0,
         precipAmountText = "", isSnow = false, dayIconCode = 32, nightIconCode = 31, cloudCover = 0

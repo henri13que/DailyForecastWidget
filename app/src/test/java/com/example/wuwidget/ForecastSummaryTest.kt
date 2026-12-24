@@ -68,9 +68,9 @@ class ForecastSummaryTest {
 
     @Test
     fun smallTemperatureChangesUseTheWholeHeight() {
-        assertEquals(listOf(0f, 0.5f, 1f), ForecastSummary.temperatureShares(listOf(3, 4, 5)))
-        assertEquals(listOf(0.25f, 0.75f), ForecastSummary.temperatureShares(listOf(3, 4)))
-        assertEquals(listOf(0.5f, 0.5f), ForecastSummary.temperatureShares(listOf(3, 3)))
+        assertEquals(listOf(0f, 0.5f, 1f), ForecastSummary.temperatureShares(listOf(3.0, 4.0, 5.0)))
+        assertEquals(listOf(0.25f, 0.75f), ForecastSummary.temperatureShares(listOf(3.0, 4.0)))
+        assertEquals(listOf(0.5f, 0.5f), ForecastSummary.temperatureShares(listOf(3.0, 3.0)))
         assertEquals(emptyList<Float>(), ForecastSummary.temperatureShares(emptyList()))
     }
 
@@ -97,13 +97,13 @@ class ForecastSummaryTest {
 
     @Test
     fun extremesAreFoundForEachDay() {
-        val temperatures = listOf(4, 9, 14, 7, 3, 12, 6, 8)
+        val temperatures = listOf(4.0, 9.0, 14.0, 7.0, 3.0, 12.0, 6.0, 8.0)
         assertEquals(listOf(2 to true, 4 to false), ForecastSummary.extremes(temperatures))
         assertEquals(
             listOf(2 to true, 0 to false, 5 to true, 4 to false),
             ForecastSummary.extremes(temperatures) { it / 4 }
         )
-        assertEquals(listOf(0 to true), ForecastSummary.extremes(listOf(5, 5, 5)))
+        assertEquals(listOf(0 to true), ForecastSummary.extremes(listOf(5.1, 5.0, 4.9)))
         assertEquals(emptyList<Pair<Int, Boolean>>(), ForecastSummary.extremes(emptyList()))
     }
 

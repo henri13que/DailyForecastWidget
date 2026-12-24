@@ -44,6 +44,10 @@ class ScreenRenderTest {
         // The Razr's outer display in full screen, and the part above the cameras.
         render("cover_full_rain", 1080, 1272) { CoverScreen(rain, { _, _ -> }, {}, {}) }
         render("cover_default_sun", 1080, 1000) { CoverScreen(sun, { _, _ -> }, {}, {}) }
+        val calm = forecast(iconCode = 12, rainMm = 0.6, temperature = ::calmTemperature)
+        render("line_cover_5d", 1080, 1272) { CoverScreen(calm, { _, _ -> }, {}, {}) }
+        // Without the five day chart the screen opens with the next 24 hours.
+        render("line_cover_24h", 1080, 1272) { CoverScreen(calm.copy(chartPoints = emptyList()), { _, _ -> }, {}, {}) }
         render("sources_ru", 1080, 800) { MaterialTheme { Surface { Sources(false) } } }
         render("sources_en", 1080, 800) { MaterialTheme { Surface { Sources(true) } } }
     }

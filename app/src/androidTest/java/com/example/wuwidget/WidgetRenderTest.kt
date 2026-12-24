@@ -20,6 +20,7 @@ import com.example.wuwidget.v2.CityItem
 import com.example.wuwidget.v2.CompactWidgetContent
 import com.example.wuwidget.v2.CompactWidgetLayout
 import com.example.wuwidget.v2.DailyWidgetStateV2
+import com.example.wuwidget.v2.ForecastViewModeV2
 import com.example.wuwidget.v2.ExpandedWidgetContent
 import com.example.wuwidget.v2.ExpandedWidgetLayout
 import com.example.wuwidget.v2.MainWidgetContent
@@ -66,6 +67,10 @@ class WidgetRenderTest {
         expanded("expanded_fog", fog, 360, 290)
         expanded("expanded_night", night, 360, 400)
         expanded("expanded_light", rain.copy(theme = WidgetTheme.LIGHT), 360, 290)
+        val calm = forecast(iconCode = 12, rainMm = 0.6, temperature = ::calmTemperature)
+        main("line_main_5d", calm, 360, 220)
+        main("line_main_24h", calm.copy(viewMode = ForecastViewModeV2.HOURLY), 360, 220)
+        compact("line_compact", calm, 360, 90)
         expanded("expanded_empty", DailyWidgetStateV2(lastError = "Нет сети или таймаут Open-Meteo"), 360, 290)
     }
 
@@ -112,8 +117,12 @@ class WidgetRenderTest {
     }
 }
 
-internal fun forecast(iconCode: Int, rainMm: Double): DailyWidgetStateV2 {
-    fun temperature(hour: Int) = (4 + 6 * sin((hour - 9) / 24.0 * 2 * Math.PI)).roundToInt()
+/** [temperature] takes the hour counted from the first midnight. */
+internal fun forecast(
+    iconCode: Int,
+    rainMm: Double,
+    temperature: (Int) -> Double = { hour -> 4 + 6 * sin((hour - 9) / 24.0 * 2 * Math.PI) + hour / 24 }
+): DailyWidgetStateV2 {
     fun rain(hour: Int) = if (hour % 24 in 9..15) rainMm * (1 + hour % 3) else 0.0
     val days = listOf("СЕЙЧАС", "Пт", "Сб", "Вс", "Пн").mapIndexed { i, label ->
         DayForecastItem(
@@ -145,16 +154,22 @@ internal fun forecast(iconCode: Int, rainMm: Double): DailyWidgetStateV2 {
         hourlyItems = List(24) { i ->
             val hour = (13 + i) % 24
             HourForecastItem(
-                "%02d:00".format(hour), temperature(hour), 18, 200 + i, if (rain(hour) > 0) 80 else 15, "", false,
-                iconCode, 60, precipMm = rain(hour), isNight = hour !in 8..18
+                "%02d:00".format(hour), temperature(13 + i).roundToInt(), 18, 200 + i, if (rain(hour) > 0) 80 else 15, "", false,
+                iconCode, 60, precipMm = rain(hour), isNight = hour !in 8..18,
+                    exactTemp = temperature(13 + i)
             )
         },
         chartPoints = List(5 * 24) { i ->
             val hour = i % 24
             ForecastChartPoint(
-                i / 24, hour, "", temperature(hour) + i / 24, if (rain(hour) > 0) 80 else 15, hour !in 8..18,
-                precipMm = if (i < 72) rain(hour) / (i / 24 + 1) else 0.0
+                i / 24, hour, "", temperature(i).roundToInt(), if (rain(hour) > 0) 80 else 15, hour !in 8..18,
+                precipMm = if (i < 72) rain(hour) / (i / 24 + 1) else 0.0,
+                    exactTemperature = temperature(i)
             )
         }
     )
 }
+
+/** Overcast days whose temperature hardly changes, with the small irregularities of a real forecast. */
+internal fun calmTemperature(hour: Int): Double =
+    2.0 + 1.3 * sin((hour - 9) / 24.0 * 2 * Math.PI) + 0.5 * sin(hour / 31.0) + 0.25 * sin(hour * 1.9) + 0.15 * sin(hour * 2.7)

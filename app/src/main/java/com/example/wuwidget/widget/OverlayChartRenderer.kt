@@ -13,12 +13,16 @@ import com.example.wuwidget.data.DayForecastItem
 import com.example.wuwidget.data.ForecastChartPoint
 import com.example.wuwidget.data.ForecastSummary
 import com.example.wuwidget.data.HourForecastItem
+import com.example.wuwidget.data.SmoothLine
 import com.example.wuwidget.widget.ForecastChartRenderer.appendMonotoneCubicSegments
+import kotlin.math.roundToInt
 
 /** One sample of the overlay chart; [x] is its position across the plot, from 0 to 1. */
 internal data class OverlayPoint(
     val x: Float,
-    val temperature: Int,
+    val temperature: Double,
+    /** Smoothed [temperature] for drawing; the same at the labelled highs and lows. */
+    val lineTemperature: Double,
     val precipChance: Int,
     val waterMm: Double,
     val isSnow: Boolean,
@@ -49,29 +53,39 @@ internal object OverlayChartRenderer {
     private const val MIN_LABELLED_HEIGHT_DP = 36f
     private const val LABEL_SIZE_DP = 11f
 
-    fun hourlyPoints(hours: List<HourForecastItem>): List<OverlayPoint> = hours.mapIndexed { index, hour ->
-        OverlayPoint(
-            x = (index + 0.5f) / hours.size,
-            temperature = hour.temp,
-            precipChance = hour.precipChance,
-            waterMm = ForecastSummary.waterMm(hour.precipMm, hour.snowCm),
-            isSnow = hour.isSnow,
-            isNight = hour.isNight == true
-        )
+    fun hourlyPoints(hours: List<HourForecastItem>): List<OverlayPoint> {
+        val temperatures = hours.map { it.exactTemp ?: it.temp.toDouble() }
+        val line = SmoothLine.of(temperatures)
+        return hours.mapIndexed { index, hour ->
+            OverlayPoint(
+                x = (index + 0.5f) / hours.size,
+                temperature = temperatures[index],
+                lineTemperature = line[index],
+                precipChance = hour.precipChance,
+                waterMm = ForecastSummary.waterMm(hour.precipMm, hour.snowCm),
+                isSnow = hour.isSnow,
+                isNight = hour.isNight == true
+            )
+        }
     }
 
     /** Each day takes an equal share of the plot, matching the day columns above it. */
-    fun dailyPoints(days: List<DayForecastItem>, points: List<ForecastChartPoint>): List<OverlayPoint> =
-        points.filter { it.dayIndex in days.indices }.map { point ->
+    fun dailyPoints(days: List<DayForecastItem>, points: List<ForecastChartPoint>): List<OverlayPoint> {
+        val shown = points.filter { it.dayIndex in days.indices }
+        val temperatures = shown.map { it.exactTemperature ?: it.temperature.toDouble() }
+        val line = SmoothLine.of(temperatures) { shown[it].dayIndex }
+        return shown.mapIndexed { index, point ->
             OverlayPoint(
                 x = (point.dayIndex + (point.hour.coerceIn(0, 23) + 0.5f) / 24f) / days.size,
-                temperature = point.temperature,
+                temperature = temperatures[index],
+                lineTemperature = line[index],
                 precipChance = point.precipChance,
                 waterMm = ForecastSummary.waterMm(point.precipMm, point.snowCm),
                 isSnow = point.snowCm > 0.05,
                 isNight = point.isNight
             )
         }
+    }
 
     fun render(
         points: List<OverlayPoint>,
@@ -117,7 +131,9 @@ internal object OverlayChartRenderer {
         fun chanceY(point: OverlayPoint) = bottom - point.precipChance.coerceIn(0, 100) / 100f * plotHeight
         val chance = Path().apply {
             moveTo(0f, chanceY(points.first()))
-            points.forEach { lineTo(it.x * width, chanceY(it)) }
+            appendMonotoneCubicSegments(
+                listOf(PointF(0f, chanceY(points.first()))) + points.map { PointF(it.x * width, chanceY(it)) }
+            )
             lineTo(width.toFloat(), chanceY(points.last()))
         }
         // Pale and dashed, so it is not taken for the amount.
@@ -140,7 +156,7 @@ internal object OverlayChartRenderer {
         val labelRoom = if (hasLabels) (LABEL_SIZE_DP + 3f) * dp else 3f * dp
         val lineTop = top + labelRoom
         val lineBottom = bottom - labelRoom
-        val heights = ForecastSummary.temperatureShares(points.map { it.temperature })
+        val heights = ForecastSummary.temperatureShares(points.map { it.lineTemperature })
         val line = points.mapIndexed { index, point ->
             PointF(point.x * width, lineBottom - heights[index] * (lineBottom - lineTop))
         }
@@ -187,7 +203,7 @@ internal object OverlayChartRenderer {
         val (highs, lows) = extremes.partition { it.second }
         for ((index, isHigh) in highs + lows) {
             val point = line[index]
-            val label = formatTemperature(temperatures[index])
+            val label = formatTemperature(temperatures[index].roundToInt())
             val half = text.measureText(label) / 2f + dp
             val x = point.x.coerceIn(half, (canvas.width - half).coerceAtLeast(half))
             val baseline = if (isHigh) point.y - 5f * dp else point.y + (LABEL_SIZE_DP + 2f) * dp
@@ -195,7 +211,7 @@ internal object OverlayChartRenderer {
             if (drawn.any { RectF.intersects(it, bounds) }) continue
             drawn += bounds
             canvas.drawCircle(point.x, point.y, 3f * dp, dot)
-            text.color = ForecastChartRenderer.temperatureLabelColor(temperatures[index], colors.isLight)
+            text.color = ForecastChartRenderer.temperatureLabelColor(temperatures[index].roundToInt(), colors.isLight)
             canvas.drawText(label, x, baseline, outline)
             canvas.drawText(label, x, baseline, text)
         }

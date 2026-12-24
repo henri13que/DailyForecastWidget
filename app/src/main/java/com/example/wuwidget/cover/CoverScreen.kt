@@ -67,6 +67,7 @@ import com.example.wuwidget.widget.ForecastChartRenderer
 import com.example.wuwidget.widget.ForecastChartRenderer.appendMonotoneCubicSegments
 import com.example.wuwidget.widget.OverlayChartRenderer
 import com.example.wuwidget.widget.OverlayPoint
+import kotlin.math.roundToInt
 
 private val Primary = Color.White
 private val Secondary = Color(0xFFDCEBFA)
@@ -545,7 +546,9 @@ private fun DrawScope.drawPlot(
     fun chanceY(point: OverlayPoint) = bottom - point.precipChance.coerceIn(0, 100) / 100f * height
     val chance = Path().apply {
         moveTo(side, chanceY(points.first()))
-        points.forEachIndexed { index, point -> lineTo(xs[index], chanceY(point)) }
+        asAndroidPath().appendMonotoneCubicSegments(
+            listOf(PointF(side, chanceY(points.first()))) + points.mapIndexed { index, point -> PointF(xs[index], chanceY(point)) }
+        )
         lineTo(side + width, chanceY(points.last()))
     }
     val dash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))
@@ -569,7 +572,7 @@ private fun DrawScope.drawPlot(
     val textHeight = measurer.measure("0", ChartText).size.height.toFloat()
     val labelRoom = textHeight + 5.dp.toPx()
     val temperatures = points.map { it.temperature }
-    val ys = ForecastSummary.temperatureShares(temperatures)
+    val ys = ForecastSummary.temperatureShares(points.map { it.lineTemperature })
         .map { bottom - labelRoom - it * (height - labelRoom * 2).coerceAtLeast(0f) }
     val line = Path()
     line.asAndroidPath().apply {
@@ -581,7 +584,7 @@ private fun DrawScope.drawPlot(
     // Extremes are coloured by temperature like in the widgets; the most extreme ones win when labels would overlap.
     val drawn = mutableListOf<Rect>()
     fun temperatureLabel(index: Int, above: Boolean, color: Color) {
-        val text = state.formatTemp(temperatures[index])
+        val text = state.formatTemp(temperatures[index].roundToInt())
         val half = measurer.measure(text, ChartText.copy(fontWeight = FontWeight.SemiBold)).size.width / 2f
         val labelTop = if (above) ys[index] - textHeight - 4.dp.toPx() else ys[index] + 4.dp.toPx()
         val x = xs[index].coerceIn(half, (size.width - half).coerceAtLeast(half))
@@ -595,7 +598,7 @@ private fun DrawScope.drawPlot(
         .sortedBy { (index, isHigh) -> if (isHigh) -temperatures[index] else temperatures[index] }
         .sortedByDescending { it.second }
         .forEach { (index, isHigh) ->
-            temperatureLabel(index, isHigh, Color(ForecastChartRenderer.temperatureLabelColor(temperatures[index])))
+            temperatureLabel(index, isHigh, Color(ForecastChartRenderer.temperatureLabelColor(temperatures[index].roundToInt())))
         }
     if (days == 0) {
         for (index in points.indices step 3) temperatureLabel(index, above = true, Primary)

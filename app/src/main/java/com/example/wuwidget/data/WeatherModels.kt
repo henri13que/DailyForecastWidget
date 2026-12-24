@@ -47,7 +47,9 @@ data class ForecastChartPoint(
     val precipChance: Int,
     val isNight: Boolean,
     val precipMm: Double = 0.0,
-    val snowCm: Double = 0.0
+    val snowCm: Double = 0.0,
+    /** Not rounded, for the line; null in a forecast saved by an older version. */
+    val exactTemperature: Double? = null
 )
 
 data class HourForecastItem(
@@ -63,5 +65,7 @@ data class HourForecastItem(
     val precipMm: Double = 0.0,
     val snowCm: Double = 0.0,
     val isNight: Boolean? = null,
-    val windGusts: Int? = null
+    val windGusts: Int? = null,
+    /** Not rounded, for the line; null in a forecast saved by an older version. */
+    val exactTemp: Double? = null
 )
