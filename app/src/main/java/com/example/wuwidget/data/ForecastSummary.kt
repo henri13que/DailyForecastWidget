@@ -133,5 +133,5 @@ internal object ForecastSummary {
             if (temperatures[high].roundToInt() == temperatures[low].roundToInt()) listOf(high to true) else listOf(high to true, low to false)
         }
 
-    private fun isWet(hour: HourForecastItem) = hour.precipMm >= WET_THRESHOLD || hour.snowCm >= WET_THRESHOLD
+    fun isWet(hour: HourForecastItem) = hour.precipMm >= WET_THRESHOLD || hour.snowCm >= WET_THRESHOLD
 }

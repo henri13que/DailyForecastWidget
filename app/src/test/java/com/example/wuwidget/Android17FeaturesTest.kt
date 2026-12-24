@@ -1,6 +1,5 @@
 package com.example.wuwidget
 
-import androidx.core.app.NotificationCompat
 import com.example.wuwidget.v2.AlertCooldownPolicy
 import com.example.wuwidget.v2.DailyWidgetStateV2
 import com.example.wuwidget.v2.PressureUnit
@@ -44,16 +43,6 @@ class Android17FeaturesTest {
                 DailyWidgetStateV2(currentTemperature = 20, tempUnit = TempUnit.FAHRENHEIT)
             )
         )
-    }
-
-    @Test
-    fun temperatureSemanticStyle_mapsThresholdsAccurately() {
-        assertEquals(NotificationCompat.SEMANTIC_STYLE_DANGER, WeatherNotificationManager.temperatureSemanticStyle(36))
-        assertEquals(NotificationCompat.SEMANTIC_STYLE_DANGER, WeatherNotificationManager.temperatureSemanticStyle(-26))
-        assertEquals(NotificationCompat.SEMANTIC_STYLE_CAUTION, WeatherNotificationManager.temperatureSemanticStyle(31))
-        assertEquals(NotificationCompat.SEMANTIC_STYLE_CAUTION, WeatherNotificationManager.temperatureSemanticStyle(-18))
-        assertEquals(NotificationCompat.SEMANTIC_STYLE_INFO, WeatherNotificationManager.temperatureSemanticStyle(-2))
-        assertEquals(NotificationCompat.SEMANTIC_STYLE_SAFE, WeatherNotificationManager.temperatureSemanticStyle(20))
     }
 
     @Test

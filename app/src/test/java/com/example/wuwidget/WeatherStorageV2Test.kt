@@ -82,7 +82,7 @@ class WeatherStorageV2Test {
         assertTrue(forecast.dailySummary().contains("32°F"))
         assertTrue(forecast.dailySummary().contains("50°F"))
         assertTrue(forecast.dailySummary().contains("Snow"))
-        assertTrue(forecast.dailySummary(forLiveStatus = true).contains("10°"))
+        assertTrue(forecast.copy(tempUnit = TempUnit.CELSIUS).dailySummary().contains("10°"))
         assertTrue(forecast.copy(appLanguage = "ru").dailySummary().contains("снег"))
         assertEquals("", state.dailySummary())
     }

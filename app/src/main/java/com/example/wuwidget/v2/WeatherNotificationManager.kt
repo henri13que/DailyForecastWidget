@@ -6,15 +6,26 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.os.Build
 import android.provider.Settings
+import android.text.style.StyleSpan
 import android.util.Log
-import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
+import androidx.core.text.buildSpannedString
+import androidx.core.text.inSpans
 import com.example.wuwidget.R
 import com.example.wuwidget.cover.WeatherCoverActivity
-import com.example.wuwidget.data.WeatherTimeUtils
+import com.example.wuwidget.data.Sky
+import com.example.wuwidget.data.icon
 import java.time.LocalTime
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -32,6 +43,8 @@ object WeatherNotificationManager {
     private const val NOTIF_ID_AURORA_ALERT = 1003
     private const val NOTIF_ID_SEVERE_ALERT = 1004
     private const val NOTIF_ID_PRECIPITATION = 1005
+
+    private const val ACCENT = 0xFF2277BD.toInt()
 
     private const val REQ_CODE_LIVE_OPEN = 101
     private const val REQ_CODE_PRESSURE_OPEN = 102
@@ -125,13 +138,6 @@ object WeatherNotificationManager {
         return "$sign$displayVal$suffix"
     }
 
-    internal fun temperatureSemanticStyle(celsius: Int): Int = when {
-        celsius >= 35 || celsius <= -25 -> NotificationCompat.SEMANTIC_STYLE_DANGER
-        celsius >= 30 || celsius <= -15 -> NotificationCompat.SEMANTIC_STYLE_CAUTION
-        celsius <= 0 -> NotificationCompat.SEMANTIC_STYLE_INFO
-        else -> NotificationCompat.SEMANTIC_STYLE_SAFE
-    }
-
     internal fun formatPressureDrop(
         pressureDiffMb: Double,
         unit: PressureUnit,
@@ -146,147 +152,6 @@ object WeatherNotificationManager {
             PressureUnit.HPA -> String.format(locale, "%.1f %s", pressureDiffMb, if (isEn) "hPa" else "гПа")
             PressureUnit.MBAR -> String.format(locale, "%.1f %s", pressureDiffMb, if (isEn) "mb" else "мбар")
         }
-    }
-
-    /**
-     * Builds Android 17 (API 37) MetricStyle displaying up to 3 structured live metrics
-     * with semantic coloring and critical metric designation for status bar chip / lock screen / AOD.
-     */
-    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
-    private fun buildMetricStyle(
-        state: DailyWidgetStateV2,
-        cityName: String,
-        isEn: Boolean
-    ): NotificationCompat.MetricStyle? {
-        val metrics = mutableListOf<NotificationCompat.Metric>()
-        val effectiveTempUnit = state.liveStatusTempUnit ?: state.tempUnit
-
-        // Metric 0 (Critical): Current temperature
-        val currentTemp = state.currentTemperature
-        if (currentTemp != null) {
-            val displayTemp = if (effectiveTempUnit == TempUnit.FAHRENHEIT) {
-                (currentTemp * 9.0 / 5.0 + 32.0).roundToInt()
-            } else {
-                currentTemp
-            }
-            val unitSymbol = if (effectiveTempUnit == TempUnit.FAHRENHEIT) "°F" else "°C"
-            val label = cityName.trim().ifBlank { if (isEn) "Temp" else "Темп." }.take(10)
-            metrics += NotificationCompat.Metric(
-                NotificationCompat.Metric.FixedInt(displayTemp, unitSymbol),
-                label,
-                temperatureSemanticStyle(currentTemp)
-            )
-        }
-
-        // Add up to 2 secondary enabled indicators (Android 17 MetricStyle displays max 3 metrics; labels <= 10 chars).
-        if (metrics.size < 3 && state.liveStatusShowWind && state.currentWindSpeed != null) {
-            val speedKmh = state.currentWindSpeed
-            val effectiveWindUnit = state.liveStatusWindUnit ?: state.windUnit
-            val windValue: NotificationCompat.Metric.MetricValue = when (effectiveWindUnit) {
-                WindUnit.MS -> NotificationCompat.Metric.FixedFloat(
-                    (speedKmh / 3.6).toFloat(),
-                    if (isEn) "m/s" else "м/с",
-                    1,
-                    1
-                )
-                WindUnit.KMH -> NotificationCompat.Metric.FixedInt(
-                    speedKmh,
-                    if (isEn) "km/h" else "км/ч"
-                )
-                WindUnit.KNOTS -> NotificationCompat.Metric.FixedFloat(
-                    (speedKmh / 1.852).toFloat(),
-                    if (isEn) "kn" else "уз",
-                    1,
-                    1
-                )
-            }
-            val windStyle = when {
-                speedKmh >= 60 -> NotificationCompat.SEMANTIC_STYLE_DANGER
-                speedKmh >= 36 -> NotificationCompat.SEMANTIC_STYLE_CAUTION
-                else -> NotificationCompat.SEMANTIC_STYLE_UNSPECIFIED
-            }
-            metrics += NotificationCompat.Metric(
-                windValue,
-                if (isEn) "Wind" else "Ветер",
-                windStyle
-            )
-        }
-
-        if (metrics.size < 3 && state.liveStatusShowHumidity && state.currentHumidity != null) {
-            metrics += NotificationCompat.Metric(
-                NotificationCompat.Metric.FixedInt(state.currentHumidity, "%"),
-                if (isEn) "Humidity" else "Влажн.",
-                NotificationCompat.SEMANTIC_STYLE_INFO
-            )
-        }
-
-        if (metrics.size < 3 && state.liveStatusShowPressure && state.currentPressure != null) {
-            val effectivePressUnit = state.liveStatusPressureUnit ?: state.pressureUnit
-            val (pressVal, pressUnit) = when (effectivePressUnit) {
-                PressureUnit.MMHG -> (state.currentPressure * 0.750062).roundToInt() to (if (isEn) "mmHg" else "мм")
-                PressureUnit.MBAR -> state.currentPressure.roundToInt() to (if (isEn) "mb" else "мб")
-                PressureUnit.HPA -> state.currentPressure.roundToInt() to (if (isEn) "hPa" else "гПа")
-            }
-            metrics += NotificationCompat.Metric(
-                NotificationCompat.Metric.FixedInt(pressVal, pressUnit),
-                if (isEn) "Pressure" else "Давлен.",
-                NotificationCompat.SEMANTIC_STYLE_UNSPECIFIED
-            )
-        }
-
-        if (metrics.size < 3 && state.liveStatusShowUv && state.currentUvIndex != null) {
-            val uv = state.currentUvIndex.roundToInt()
-            val uvStyle = when {
-                uv >= 8 -> NotificationCompat.SEMANTIC_STYLE_DANGER
-                uv >= 6 -> NotificationCompat.SEMANTIC_STYLE_CAUTION
-                uv <= 2 -> NotificationCompat.SEMANTIC_STYLE_SAFE
-                else -> NotificationCompat.SEMANTIC_STYLE_INFO
-            }
-            metrics += NotificationCompat.Metric(
-                NotificationCompat.Metric.FixedInt(uv),
-                if (isEn) "UV Index" else "УФ-индекс",
-                uvStyle
-            )
-        }
-
-        if (metrics.size < 3 && state.liveStatusShowApparentTemp &&
-            state.currentApparentTemperature != null &&
-            state.currentApparentTemperature != state.currentTemperature
-        ) {
-            val displayApparent = if (effectiveTempUnit == TempUnit.FAHRENHEIT) {
-                (state.currentApparentTemperature * 9.0 / 5.0 + 32.0).roundToInt()
-            } else {
-                state.currentApparentTemperature
-            }
-            val unitSymbol = if (effectiveTempUnit == TempUnit.FAHRENHEIT) "°F" else "°C"
-            metrics += NotificationCompat.Metric(
-                NotificationCompat.Metric.FixedInt(displayApparent, unitSymbol),
-                if (isEn) "Feels" else "Ощущ.",
-                NotificationCompat.SEMANTIC_STYLE_UNSPECIFIED
-            )
-        }
-
-        if (metrics.size < 3 && state.europeanAqi != null) {
-            val aqi = state.europeanAqi
-            val aqiStyle = when {
-                aqi <= 20 -> NotificationCompat.SEMANTIC_STYLE_SAFE
-                aqi <= 40 -> NotificationCompat.SEMANTIC_STYLE_INFO
-                aqi <= 60 -> NotificationCompat.SEMANTIC_STYLE_CAUTION
-                else -> NotificationCompat.SEMANTIC_STYLE_DANGER
-            }
-            metrics += NotificationCompat.Metric(
-                NotificationCompat.Metric.FixedInt(aqi),
-                "AQI",
-                aqiStyle
-            )
-        }
-
-        if (metrics.isEmpty()) return null
-
-        val style = NotificationCompat.MetricStyle()
-        metrics.take(3).forEach { style.addMetric(it) }
-        style.setCriticalMetric(0)
-        return style
     }
 
     private fun openAppPendingIntent(context: Context, requestCode: Int): PendingIntent {
@@ -325,55 +190,25 @@ object WeatherNotificationManager {
         createChannels(context)
 
         val isEn = state.appLanguage == "en"
-        val activeCity = state.activeCity
-        val cityName = state.locationName.ifBlank { activeCity.name }
-        val effectiveTz = state.locationTimezone.ifBlank { activeCity.timezone }
-
-        val pendingIntent = openAppPendingIntent(context, REQ_CODE_LIVE_OPEN)
-
-        val night = WeatherTimeUtils.isNightNow(state.sunriseTime, state.sunsetTime, effectiveTz)
-        val glyph = state.currentIconCode?.let { WeatherTimeUtils.weatherGlyph(it, night) } ?: if (night) "🌙" else "🌤️"
-        val tempStr = state.formatLiveStatusTemp(state.currentTemperature, isEn)
-
-        val appStr = if (state.liveStatusShowApparentTemp && state.currentApparentTemperature != null && state.currentApparentTemperature != state.currentTemperature) {
-            val appVal = state.formatLiveStatusTemp(state.currentApparentTemperature, isEn)
-            if (isEn) " (feels $appVal)" else " (ощ. $appVal)"
-        } else ""
-
-        val title = "$glyph $cityName: $tempStr$appStr"
-
-        val details = mutableListOf<String>()
-        if (state.liveStatusShowPressure && state.currentPressure != null) {
-            details.add(state.formatLiveStatusPressure(state.currentPressure, isEn))
-        }
-        if (state.liveStatusShowHumidity && state.currentHumidity != null) {
-            details.add("💧${state.currentHumidity}%")
-        }
-        if (state.liveStatusShowUv && state.currentUvIndex != null) {
-            details.add("UV ${state.currentUvIndex.toInt()}")
-        }
-        if (state.liveStatusShowWind && state.currentWindSpeed != null) {
-            details.add("💨 ${state.formatLiveStatusWind(state.currentWindSpeed, isEn)}")
-        }
-
-        val content = if (details.isNotEmpty()) {
-            details.joinToString(" • ")
-        } else {
-            if (isEn) "Live Weather Status" else "Текущие условия погоды"
-        }
-
-        val summary = state.dailySummary(forLiveStatus = true)
-        val bigText = if (summary.isNotBlank()) {
-            "$content\n$summary"
-        } else {
-            content
-        }
+        val content = LiveStatusContent(state)
 
         val builder = NotificationCompat.Builder(context, CHANNEL_LIVE_STATUS)
-            .setSmallIcon(R.drawable.ic_notif_weather)
-            .setContentTitle(title)
-            .setContentText(content)
-            .setContentIntent(pendingIntent)
+            .setSmallIcon(
+                when (content.statusSky) {
+                    Sky.RAIN -> R.drawable.ic_sky_rain
+                    Sky.SNOW -> R.drawable.ic_sky_snow
+                    Sky.THUNDER -> R.drawable.ic_sky_thunder
+                    else -> R.drawable.ic_notif_weather
+                }
+            )
+            .setLargeIcon(skyTile(context, content))
+            .setColor(ACCENT)
+            .setContentTitle(content.title)
+            .setContentText(content.alert.ifBlank { content.precipitation }.ifBlank { content.now })
+            .setSubText(content.staleLabel)
+            // Android 16 and newer only promote standard styles, so the design is made of text, see LiveStatusContent.
+            .setStyle(NotificationCompat.BigTextStyle().bigText(liveStatusText(content)))
+            .setContentIntent(openAppPendingIntent(context, REQ_CODE_LIVE_OPEN))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setAutoCancel(false)
@@ -383,22 +218,13 @@ object WeatherNotificationManager {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setRequestPromotedOngoing(true)
 
-        if (state.isStale()) builder.setSubText(state.updateLabel())
+        // The time in the header is the time of the forecast, not of the last redraw.
+        if (state.updatedAtMillis > 0) builder.setWhen(state.updatedAtMillis).setShowWhen(true)
 
         buildShortCriticalText(state)?.let { chipText ->
             builder.setShortCriticalText(chipText)
         }
 
-        // Android 17 (API 37): Use native MetricStyle for glanceable structured metrics on shade, lock screen & AOD.
-        val style: NotificationCompat.Style = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-            buildMetricStyle(state, cityName, isEn)
-                ?: NotificationCompat.BigTextStyle().bigText(bigText)
-        } else {
-            NotificationCompat.BigTextStyle().bigText(bigText)
-        }
-        builder.setStyle(style)
-
-        // Interactive actions (both MetricStyle and BigTextStyle support up to 3 actions).
         builder.addAction(
             R.drawable.ic_notif_refresh,
             if (isEn) "Refresh" else "Обновить",
@@ -431,6 +257,46 @@ object WeatherNotificationManager {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_LIVE_STATUS, notification)
         } catch (_: SecurityException) {
         }
+    }
+
+    private fun liveStatusText(content: LiveStatusContent): CharSequence = buildSpannedString {
+        fun line(text: String, vararg spans: Any) {
+            if (text.isEmpty()) return
+            if (isNotEmpty()) append("\n")
+            inSpans(*spans) { append(text) }
+        }
+        // Android removes colours from the text of a promoted notification, so only weight and emoji set lines apart.
+        line(content.alert, StyleSpan(Typeface.BOLD))
+        line(content.now)
+        line(content.precipitationLine, StyleSpan(Typeface.BOLD))
+        if (content.bars.isNotEmpty()) {
+            line("${content.barsFrom} ${content.bars} ${content.barsTo}")
+        }
+        content.rows.forEach { line(it) }
+        line(content.tomorrow, StyleSpan(Typeface.BOLD))
+        line(content.details)
+    }
+
+    /** Coloured sky icon on a piece of the app's sky, so that the pale clouds are visible on a light shade too. */
+    private fun skyTile(context: Context, content: LiveStatusContent): Bitmap {
+        val size = (48 * context.resources.displayMetrics.density).roundToInt()
+        val bitmap = createBitmap(size, size)
+        val canvas = Canvas(bitmap)
+        val (top, bottom) = when {
+            content.isNight -> 0xFF0B1533.toInt() to 0xFF24407A.toInt()
+            content.statusSky == Sky.CLEAR || content.statusSky == Sky.PARTLY_CLOUDY -> 0xFF1B51A3.toInt() to 0xFF2277BD.toInt()
+            else -> 0xFF33475F.toInt() to 0xFF4D6A86.toInt()
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, 0f, 0f, size.toFloat(), top, bottom, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), size * 0.25f, size * 0.25f, paint)
+        val inset = size / 6
+        ContextCompat.getDrawable(context, content.statusSky.icon(content.isNight))?.run {
+            setBounds(inset, inset, size - inset, size - inset)
+            draw(canvas)
+        }
+        return bitmap
     }
 
     fun cancelLiveStatus(context: Context) {

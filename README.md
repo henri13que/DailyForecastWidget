@@ -69,6 +69,7 @@ Android-приложение для прогноза погоды. На глав
 | `v2/WeatherStorage.kt` | Состояние DataStore, форматирование и сводка |
 | `v2/db/` и `v2/WeatherComparison.kt` | База Room и сравнение со вчерашней температурой |
 | `v2/WeatherAlerts.kt` | Выбор предупреждений по почасовому прогнозу |
+| `v2/LiveStatusContent.kt` | Содержание уведомления Live Status |
 | `v2/WeatherNotificationManager.kt` | Live Status и предупреждения |
 | `tools/render_widget_backgrounds.py` | Фоны виджетов из шейдера экрана погоды |
 | `v2/Wu*Widget.kt` и `widget/ForecastChartRenderer.kt` | Виджеты Glance и отрисовка графиков |

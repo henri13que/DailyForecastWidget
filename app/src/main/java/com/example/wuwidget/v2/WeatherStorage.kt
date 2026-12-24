@@ -207,10 +207,10 @@ data class DailyWidgetStateV2(
         )
     }
 
-    fun dailySummary(forLiveStatus: Boolean = false): String {
+    fun dailySummary(): String {
         val today = days.firstOrNull() ?: return ""
         val isEn = appLanguage == "en"
-        fun temp(value: Int) = if (forLiveStatus) formatLiveStatusTemp(value) else formatTemp(value)
+        fun temp(value: Int) = formatTemp(value)
         val low = temp(today.tempMin)
         val high = temp(today.tempMax)
         val range = if (isEn) "Today’s low is $low and the high is $high." else "Сегодня от $low до $high."
@@ -222,8 +222,7 @@ data class DailyWidgetStateV2(
             today.tempMax >= 28 -> if (isEn) "Stay hydrated." else "Не забывайте пить воду."
             else -> ""
         }
-        val unit = if (forLiveStatus) liveStatusTempUnit ?: tempUnit else tempUnit
-        val comparison = formatYesterdayComparison(temperatureDeltaCelsius, unit, isEn)
+        val comparison = formatYesterdayComparison(temperatureDeltaCelsius, tempUnit, isEn)
         return listOf(range, comparison, details).filter { it.isNotEmpty() }.joinToString(" ")
     }
 

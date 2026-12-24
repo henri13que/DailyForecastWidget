@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
                 geocode = updated.activeCity.geocode
                 WeatherNotificationManager.updateLiveStatus(context, updated)
                 WidgetUpdater.updateAll(context)
+                WeatherSyncWorker.schedulePeriodic(context, updated.updateIntervalMinutes.toLong())
                 WeatherSyncWorker.enqueueImmediate(context)
             }
 
@@ -454,7 +455,11 @@ class MainActivity : ComponentActivity() {
                                             scope.launch {
                                                 val updated = WeatherStorageV2.updateState(context) { it.copy(liveStatusEnabled = enabled) }
                                                 WeatherNotificationManager.updateLiveStatus(context, updated)
-                                                if (enabled) WeatherSyncWorker.enqueueImmediate(context)
+                                                if (enabled) {
+                                                    // There may be no widget that keeps the updates going.
+                                                    WeatherSyncWorker.schedulePeriodic(context, updated.updateIntervalMinutes.toLong())
+                                                    WeatherSyncWorker.enqueueImmediate(context)
+                                                }
                                             }
                                         }
                                     )
@@ -504,13 +509,8 @@ class MainActivity : ComponentActivity() {
 
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
                                         HorizontalDivider()
-                                        val isAndroid17 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
                                         val promoStatusText = if (canPostPromoted) {
-                                            if (isAndroid17) {
-                                                if (isEn) "✅ Live Updates & Android 17 MetricStyle active" else "✅ Live Updates и Android 17 MetricStyle активны"
-                                            } else {
-                                                if (isEn) "✅ Live Updates (status chip) active" else "✅ Live Updates (чип в статус-баре) активны"
-                                            }
+                                            if (isEn) "✅ Live Updates (status chip) active" else "✅ Live Updates (чип в статус-баре) активны"
                                         } else {
                                             if (isEn) "⚠️ Enable Live Updates in system settings to show temperature chip in status bar & AOD"
                                             else "⚠️ Включите Live Updates в настройках системы для чипа температуры в статус-баре и на экране блокировки"
