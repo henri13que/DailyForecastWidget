@@ -1052,7 +1052,7 @@ object ForecastChartRenderer {
         return symbol.repeat(count) + if (isThunder) "⚡" else ""
     }
 
-    private fun temperatureLabelColor(temperature: Int, isLightBackground: Boolean = false): Int {
+    internal fun temperatureLabelColor(temperature: Int, isLightBackground: Boolean = false): Int {
         if (!isLightBackground) {
             return when {
                 temperature == 0 -> Color.WHITE
@@ -1123,7 +1123,7 @@ object ForecastChartRenderer {
         return scaledW to scaledH
     }
 
-    private fun Path.appendMonotoneCubicSegments(points: List<PointF>) {
+    internal fun Path.appendMonotoneCubicSegments(points: List<PointF>) {
         val n = points.size
         if (n < 2) return
         if (n == 2) {
