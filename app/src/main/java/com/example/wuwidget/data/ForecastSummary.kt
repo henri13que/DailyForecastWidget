@@ -1,12 +1,11 @@
-package com.example.wuwidget.cover
+package com.example.wuwidget.data
 
-import com.example.wuwidget.data.HourForecastItem
 import java.util.Locale
 
 internal enum class Sky { CLEAR, PARTLY_CLOUDY, CLOUDY, FOG, WIND, RAIN, SNOW, THUNDER }
 
-/** Text and chart values for the cover screen, kept free of Android types so they can be unit tested. */
-internal object CoverForecast {
+/** Text and chart values shared by the cover screen and the main widget, kept free of Android types so they can be unit tested. */
+internal object ForecastSummary {
     private const val WET_THRESHOLD = 0.1
 
     /** Open-Meteo: 7 cm of snow is about 10 mm of water. */
@@ -37,7 +36,9 @@ internal object CoverForecast {
         Sky.THUNDER -> if (isEn) "Thunderstorm" else "Гроза"
     }
 
-    fun waterMm(hour: HourForecastItem): Double = hour.precipMm + hour.snowCm / SNOW_CM_PER_WATER_MM
+    fun waterMm(rainMm: Double, snowCm: Double): Double = rainMm + snowCm / SNOW_CM_PER_WATER_MM
+
+    fun waterMm(hour: HourForecastItem): Double = waterMm(hour.precipMm, hour.snowCm)
 
     fun chartScaleMm(hours: List<HourForecastItem>): Double =
         maxOf(MIN_CHART_SCALE_MM, hours.maxOfOrNull(::waterMm) ?: 0.0)
@@ -72,6 +73,10 @@ internal object CoverForecast {
             snowCm.takeIf { it >= WET_THRESHOLD }?.let { String.format(locale, "%.1f", it) + if (isEn) " cm" else " см" }
         ).joinToString(" + ")
     }
+
+    /** Only the larger of rain and snow, for narrow columns. */
+    fun mainAmount(rainMm: Double, snowCm: Double, isEn: Boolean): String =
+        if (waterMm(0.0, snowCm) > rainMm) amount(0.0, snowCm, isEn) else amount(rainMm, 0.0, isEn)
 
     private fun isWet(hour: HourForecastItem) = hour.precipMm >= WET_THRESHOLD || hour.snowCm >= WET_THRESHOLD
 }

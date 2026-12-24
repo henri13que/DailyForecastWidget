@@ -1123,7 +1123,7 @@ object ForecastChartRenderer {
         return scaledW to scaledH
     }
 
-    private fun Path.appendMonotoneCubicSegments(points: List<PointF>) {
+    internal fun Path.appendMonotoneCubicSegments(points: List<PointF>) {
         val n = points.size
         if (n < 2) return
         if (n == 2) {
