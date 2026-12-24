@@ -11,6 +11,9 @@ import com.google.gson.Gson
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 enum class ForecastViewModeV2 {
@@ -45,7 +48,9 @@ enum class WindUnit {
 data class CityItem(
     val name: String,
     val geocode: String,
-    val timezone: String = ""
+    val timezone: String = "",
+    /** Found with the location button; a new position replaces only this city. */
+    val isGps: Boolean = false
 )
 
 data class DailyWidgetStateV2(
@@ -54,6 +59,8 @@ data class DailyWidgetStateV2(
     val locationName: String = "",
     val apiKeyOverride: String = "",
     val updatedAt: String = "",
+    /** 0 for forecasts saved by versions that did not store the date. */
+    val updatedAtMillis: Long = 0L,
     val currentTemperature: Int? = null,
     val temperatureDeltaCelsius: Double? = null,
     val currentApparentTemperature: Int? = null,
@@ -118,6 +125,47 @@ data class DailyWidgetStateV2(
             locationTimezone = city.timezone
         )
     }
+
+    /** Selects the current position. Saved cities are never overwritten, only the previous position is. */
+    fun withGpsCity(name: String, geocode: String): DailyWidgetStateV2 {
+        val existing = cities.indexOfFirst { it.geocode == geocode }
+        val previousGps = cities.indexOfFirst { it.isGps }
+        val gpsCity = CityItem(name, geocode, isGps = true)
+        val (updated, selected) = when {
+            existing >= 0 -> cities to existing
+            previousGps >= 0 -> cities.mapIndexed { i, city -> if (i == previousGps) gpsCity else city } to previousGps
+            else -> cities + gpsCity to cities.size
+        }
+        return copy(
+            cities = updated,
+            selectedCityIndex = selected,
+            locationName = updated[selected].name,
+            locationTimezone = updated[selected].timezone
+        )
+    }
+
+    /** An update may come late by itself, so one missed update does not count yet. */
+    internal val staleAfterMillis: Long
+        get() = maxOf(updateIntervalMinutes + 60, 120) * 60_000L
+
+    fun isStale(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        days.isNotEmpty() && nowMillis - updatedAtMillis >= staleAfterMillis
+
+    /** Time of the last update; an old one has a date too, because the widget may not be redrawn for days. */
+    fun updateLabel(nowMillis: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+        if (!isStale(nowMillis)) return updatedAt
+        val time = if (updatedAtMillis == 0L) updatedAt else {
+            DateTimeFormatter.ofPattern("dd.MM HH:mm").format(Instant.ofEpochMilli(updatedAtMillis).atZone(zone))
+        }
+        return (if (appLanguage == "en") "outdated, " else "устарело, ") + time
+    }
+
+    /**
+     * Whether a widget should ask for the first forecast. After an error it must not: every failed update redraws the
+     * widgets, so that would send requests without end. WorkManager retries by itself.
+     */
+    internal val needsFirstForecast: Boolean
+        get() = days.isEmpty() && !isLoading && lastError.isBlank()
 
     internal fun matchesRequest(request: DailyWidgetStateV2): Boolean =
         activeCity.geocode == request.activeCity.geocode &&

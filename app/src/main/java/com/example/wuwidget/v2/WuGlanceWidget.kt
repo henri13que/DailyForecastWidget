@@ -24,9 +24,7 @@ class WuGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initialState = WeatherStorageV2.readState(context)
-        if (initialState.sunriseTime.isBlank() && !initialState.isLoading) {
-            WeatherSyncWorker.enqueueImmediate(context)
-        }
+        WeatherSyncWorker.enqueueFirstForecast(context, initialState)
 
         provideContent {
             val state by WeatherStorageV2.observeState(context).collectAsState(initial = initialState)

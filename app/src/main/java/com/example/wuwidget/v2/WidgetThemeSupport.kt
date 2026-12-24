@@ -5,7 +5,6 @@ package com.example.wuwidget.v2
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.os.Build
 import android.util.Log
 import androidx.collection.intSetOf
@@ -75,21 +74,6 @@ object WidgetThemeSupport {
         WidgetTheme.LIGHT -> true
         WidgetTheme.MATERIAL_YOU -> !isSystemDarkMode(context)
         WidgetTheme.DARK, WidgetTheme.TRANSPARENT -> false
-    }
-
-    fun chartBackgroundColor(theme: WidgetTheme): Int? = when (theme) {
-        WidgetTheme.LIGHT -> android.graphics.Color.parseColor("#F8FAFC")
-        WidgetTheme.TRANSPARENT, WidgetTheme.MATERIAL_YOU -> null
-        WidgetTheme.DARK -> android.graphics.Color.parseColor("#0F172A")
-    }
-
-    /**
-     * Android 17 enforces strict RemoteViews bitmap memory ceilings (`mMaxWidgetBitmapMemory`).
-     * Using RGB_565 (2 bytes/px) for opaque chart themes cuts IPC bitmap memory usage in half.
-     */
-    fun chartBitmapConfig(theme: WidgetTheme): Bitmap.Config = when (theme) {
-        WidgetTheme.DARK, WidgetTheme.LIGHT -> Bitmap.Config.RGB_565
-        WidgetTheme.TRANSPARENT, WidgetTheme.MATERIAL_YOU -> Bitmap.Config.ARGB_8888
     }
 
     fun dynamicColorProviders(context: Context) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

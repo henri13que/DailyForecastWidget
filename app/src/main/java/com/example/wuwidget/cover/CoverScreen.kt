@@ -341,6 +341,7 @@ private fun CurrentWeather(
             Text(ForecastSummary.skyLabel(iconCode, isEn), color = Primary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             val status = when {
                 state.lastError.isNotBlank() -> state.lastError
+                state.isStale() -> state.updateLabel().replaceFirstChar { it.uppercase() }
                 isEn -> "Updated ${state.updatedAt}"
                 else -> "Обновлено ${state.updatedAt}"
             }

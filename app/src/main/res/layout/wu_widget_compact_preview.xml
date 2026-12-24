@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/wu_preview_bg"
+    android:background="@drawable/widget_sky_day"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:padding="8dp">
@@ -35,6 +35,6 @@
         android:layout_height="38dp"
         android:contentDescription="6h preview"
         android:scaleType="fitXY"
-        android:src="@drawable/wu_preview_chart" />
+        android:src="@drawable/widget_preview_overlay_chart" />
 
 </LinearLayout>

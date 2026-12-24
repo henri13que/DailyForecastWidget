@@ -131,4 +131,50 @@ class WeatherStorageV2Test {
         val state = DailyWidgetStateV2(cities = listOf(city1, city2), selectedCityIndex = 5)
         assertEquals(city1, state.activeCity)
     }
+
+    @Test
+    fun gpsAddsItsOwnCityAndKeepsSavedOnes() {
+        val first = state.withGpsCity("Here", "1,2")
+        assertEquals(cities, first.cities.take(3))
+        assertEquals("Here", first.activeCity.name)
+        assertEquals("Here", first.locationName)
+
+        val moved = first.copy(selectedCityIndex = 0).withGpsCity("There", "3,4")
+        assertEquals(cities, moved.cities.take(3))
+        assertEquals(4, moved.cities.size)
+        assertEquals("There", moved.activeCity.name)
+
+        val atSavedCity = state.withGpsCity("Other name", "50,60")
+        assertEquals(cities, atSavedCity.cities)
+        assertEquals("C", atSavedCity.activeCity.name)
+    }
+
+    private val day = DayForecastItem(
+        label = "NOW", tempMax = 10, tempMin = 0, windSpeed = 1, windDirDeg = 0, precipChance = 0,
+        precipAmountText = "", isSnow = false, dayIconCode = 32, nightIconCode = 31, cloudCover = 0
+    )
+
+    @Test
+    fun oldForecastIsMarkedWithItsDate() {
+        val updated = java.time.Instant.parse("2026-12-24T12:40:00Z").toEpochMilli()
+        val forecast = state.copy(days = listOf(day), updatedAt = "12:40", updatedAtMillis = updated, updateIntervalMinutes = 15)
+        fun label(state: DailyWidgetStateV2, minutes: Int) =
+            state.updateLabel(updated + minutes * 60_000L, java.time.ZoneOffset.UTC)
+        assertEquals("12:40", label(forecast, 119))
+        assertEquals("outdated, 24.12 12:40", label(forecast, 120))
+        assertEquals("устарело, 24.12 12:40", label(forecast.copy(appLanguage = "ru"), 120))
+        assertEquals("12:40", label(forecast.copy(updateIntervalMinutes = 720), 700))
+        assertTrue(forecast.copy(updatedAtMillis = 0L).isStale(updated))
+        assertFalse(state.isStale(updated))
+    }
+
+    @Test
+    fun widgetsDoNotRepeatFailedRequests() {
+        val empty = DailyWidgetStateV2()
+        assertTrue(empty.needsFirstForecast)
+        assertFalse(empty.copy(lastError = "Server error").needsFirstForecast)
+        assertFalse(empty.copy(isLoading = true).needsFirstForecast)
+        // Places with polar day have a forecast without a sunrise.
+        assertFalse(empty.copy(days = listOf(day)).needsFirstForecast)
+    }
 }

@@ -11,7 +11,7 @@
     <string name="widget_standard_label">Weather Forecast (4×2 Chart)</string>
     <string name="widget_standard_description">5-day and 24-hour temperature &amp; precipitation chart with AQI, sunrise/sunset, and multi-city switcher.</string>
     <string name="widget_compact_label">Weather Compact (2×1 / 4×1)</string>
-    <string name="widget_compact_description">Glanceable current weather and 6-hour mini forecast chart for home screen and lock screen.</string>
+    <string name="widget_compact_description">Glanceable current weather and 24-hour temperature and precipitation chart for home screen and lock screen.</string>
     <string name="widget_expanded_label">Weather Expanded (4×3 Air &amp; Wind)</string>
     <string name="widget_expanded_description">Full forecast chart with AQI breakdown, pollen risk, and wind rose compass.</string>
 </resources>

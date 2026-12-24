@@ -7,36 +7,24 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
-import androidx.glance.action.actionStartActivity
-import androidx.glance.action.clickable
-import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.action.actionStartActivity as actionStartIntentActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
-import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
-import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
-import com.example.wuwidget.EXTRA_WIDGET_REQUEST_GPS
 import com.example.wuwidget.MainActivity
 import com.example.wuwidget.data.DayForecastItem
 import com.example.wuwidget.data.ForecastChartPoint
 import com.example.wuwidget.data.HourForecastItem
 import com.example.wuwidget.data.SlotForecast
-import com.example.wuwidget.data.WeatherTimeUtils
 import java.time.Instant
 
 internal object WidgetSharedComponents {
@@ -135,189 +123,10 @@ internal object WidgetSharedComponents {
             days = sampleDays,
             hourlyItems = sampleHours,
             chartPoints = samplePoints,
+            updatedAt = "12:00",
+            updatedAtMillis = System.currentTimeMillis(),
             lastError = ""
         )
-    }
-
-    @Composable
-    fun HeaderRow(
-        context: Context,
-        state: DailyWidgetStateV2,
-        palette: WidgetColorPalette,
-        isEn: Boolean,
-        interactive: Boolean = true
-    ) {
-        val activeCity = state.activeCity
-        Row(
-            modifier = GlanceModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (state.cities.size > 1) {
-                val cityModifier = GlanceModifier
-                    .background(palette.buttonBg)
-                    .cornerRadius(8.dp)
-                    .padding(horizontal = 5.dp, vertical = 2.dp)
-                    .let { if (interactive) it.clickable(actionRunCallback<CycleCityAction>()) else it }
-                Text(
-                    text = "📍",
-                    style = TextStyle(
-                        color = palette.accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    modifier = cityModifier,
-                    maxLines = 1
-                )
-                Spacer(modifier = GlanceModifier.width(4.dp))
-            }
-            Text(
-                text = activeCity.name.ifBlank { if (isEn) "Location not set" else "Локация не задана" },
-                style = TextStyle(
-                    color = palette.primaryText,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                modifier = GlanceModifier
-                    .defaultWeight()
-                    .let { if (interactive) it.clickable(actionStartActivity<MainActivity>()) else it },
-                maxLines = 1
-            )
-
-            if (state.europeanAqi != null) {
-                Text(
-                    text = "AQI:${state.europeanAqi}",
-                    style = TextStyle(
-                        color = palette.aqiColor(state.europeanAqi),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    modifier = GlanceModifier.padding(horizontal = 3.dp),
-                    maxLines = 1
-                )
-            }
-
-            if (state.sunriseTime.isNotBlank() && state.sunsetTime.isNotBlank()) {
-                Row(
-                    modifier = GlanceModifier
-                        .padding(end = 4.dp)
-                        .let { if (interactive) it.clickable(actionStartActivity<MainActivity>()) else it },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "${moonPhaseEmoji()} ${state.sunriseTime}",
-                        style = TextStyle(color = palette.primaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                    Text(
-                        text = " ↑ ☼  ↓ ",
-                        style = TextStyle(color = palette.sunAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                    Text(
-                        text = state.sunsetTime,
-                        style = TextStyle(color = palette.primaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                }
-            }
-
-            val gpsIntent = Intent(context, MainActivity::class.java).apply {
-                putExtra(EXTRA_WIDGET_REQUEST_GPS, true)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            Row(
-                modifier = GlanceModifier
-                    .background(palette.buttonBg)
-                    .cornerRadius(10.dp)
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "⌖",
-                    style = TextStyle(
-                        color = palette.accent,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    modifier = GlanceModifier
-                        .padding(end = 6.dp)
-                        .let { if (interactive) it.clickable(actionStartIntentActivity(gpsIntent)) else it },
-                    maxLines = 1
-                )
-                Text(
-                    text = "↻",
-                    style = TextStyle(
-                        color = palette.accent,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    modifier = GlanceModifier
-                        .let { if (interactive) it.clickable(actionRunCallback<WidgetLocationRefreshAction>()) else it },
-                    maxLines = 1
-                )
-            }
-        }
-    }
-
-    @Composable
-    fun SubHeaderRow(
-        state: DailyWidgetStateV2,
-        palette: WidgetColorPalette,
-        isEn: Boolean,
-        interactive: Boolean = true
-    ) {
-        val activeCity = state.activeCity
-        val hasSubHeader = state.currentTemperature != null || state.currentPressure != null || state.alertMessage.isNotEmpty()
-        if (!hasSubHeader) return
-
-        Row(
-            modifier = GlanceModifier
-                .fillMaxWidth()
-                .padding(top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (state.currentTemperature != null && state.currentIconCode != null) {
-                val apparentStr = if (state.currentApparentTemperature != null && state.currentApparentTemperature != state.currentTemperature) {
-                    val formattedApparent = state.formatTemp(state.currentApparentTemperature, isEn)
-                    if (isEn) " ($formattedApparent)" else " (ощ. $formattedApparent)"
-                } else {
-                    ""
-                }
-                val effectiveTimezone = state.locationTimezone.ifBlank { activeCity.timezone }
-                val isCurrentNight = WeatherTimeUtils.isNightNow(state.sunriseTime, state.sunsetTime, effectiveTimezone)
-                val currentGlyph = WeatherTimeUtils.weatherGlyph(state.currentIconCode, isCurrentNight)
-                Text(
-                    text = "$currentGlyph ${state.formatTemp(state.currentTemperature, isEn)}$apparentStr",
-                    style = TextStyle(
-                        color = palette.primaryText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    modifier = GlanceModifier
-                        .padding(end = 6.dp)
-                        .let { if (interactive) it.clickable(actionStartActivity<MainActivity>()) else it },
-                    maxLines = 1
-                )
-            }
-
-            if (state.currentPressure != null) {
-                val pressStr = state.formatPressure(state.currentPressure, isEn)
-                val humStr = if (state.currentHumidity != null) " 💧${state.currentHumidity}%" else ""
-                val uvStr = if (state.currentUvIndex != null && state.currentUvIndex > 5.0) {
-                    if (isEn) " ☀️UV${state.currentUvIndex.toInt()}" else " ☀️УФ${state.currentUvIndex.toInt()}"
-                } else {
-                    ""
-                }
-                Text(
-                    text = "$pressStr$humStr$uvStr",
-                    style = TextStyle(color = palette.headerText, fontSize = 10.sp),
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .let { if (interactive) it.clickable(actionStartActivity<MainActivity>()) else it },
-                    maxLines = 1
-                )
-            }
-        }
     }
 
     @Composable
@@ -331,7 +140,7 @@ internal object WidgetSharedComponents {
                 .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
             Text(
-                text = "⚠️ $alertMessage",
+                text = alertMessage,
                 style = TextStyle(
                     color = palette.alertText,
                     fontSize = 9.sp,
@@ -343,151 +152,4 @@ internal object WidgetSharedComponents {
         Spacer(modifier = GlanceModifier.height(2.dp))
     }
 
-    @Composable
-    fun DayColumn(
-        day: DayForecastItem,
-        state: DailyWidgetStateV2,
-        palette: WidgetColorPalette,
-        modifier: GlanceModifier,
-        isEn: Boolean = false
-    ) {
-        Column(
-            modifier = modifier.padding(horizontal = 1.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = day.label,
-                style = TextStyle(color = palette.primaryText, fontSize = 9.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                maxLines = 1
-            )
-            Spacer(modifier = GlanceModifier.height(2.dp))
-            val daytimeCloudCover = day.daySlot?.cloudCover ?: day.cloudCover
-            val daytimeIconCode = day.daySlot?.iconCode ?: day.dayIconCode
-            Text(
-                text = "${WeatherTimeUtils.weatherGlyph(daytimeIconCode, isNight = false)} · $daytimeCloudCover%",
-                style = TextStyle(color = palette.secondaryText, fontSize = 10.sp, textAlign = TextAlign.Center),
-                maxLines = 1
-            )
-            Spacer(modifier = GlanceModifier.height(2.dp))
-            Text(
-                text = "${state.formatTemp(day.tempMax, isEn)} | ${state.formatTemp(day.tempMin, isEn)}",
-                style = TextStyle(color = palette.primaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                maxLines = 1
-            )
-            Spacer(modifier = GlanceModifier.height(2.dp))
-            Text(
-                text = "${windArrow(day.windDirDeg)} ${state.formatWind(day.windSpeed, isEn)}",
-                style = TextStyle(color = palette.primaryText, fontSize = 9.sp, textAlign = TextAlign.Center),
-                maxLines = 1
-            )
-        }
-    }
-
-    @Composable
-    fun HourColumn(
-        hour: HourForecastItem,
-        state: DailyWidgetStateV2,
-        palette: WidgetColorPalette,
-        modifier: GlanceModifier,
-        sunriseTime: String = "",
-        sunsetTime: String = "",
-        isEn: Boolean = false,
-        showPrecipLine: Boolean = true
-    ) {
-        val precipColor = if (hour.isSnow) palette.snowText else palette.precipText
-        val isHourNight = hour.isNight ?: WeatherTimeUtils.isNightAtTimeLabel(hour.timeLabel, sunriseTime, sunsetTime)
-
-        Column(
-            modifier = modifier.padding(horizontal = 1.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = hour.timeLabel,
-                style = TextStyle(color = palette.primaryText, fontSize = 9.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                maxLines = 1
-            )
-            Spacer(modifier = GlanceModifier.height(2.dp))
-            Text(
-                text = WeatherTimeUtils.weatherGlyph(hour.iconCode, isNight = isHourNight),
-                style = TextStyle(fontSize = 12.sp, textAlign = TextAlign.Center),
-                maxLines = 1
-            )
-            Text(
-                text = "${hour.cloudCover}%",
-                style = TextStyle(color = palette.secondaryText, fontSize = 8.sp, textAlign = TextAlign.Center),
-                maxLines = 1
-            )
-            Spacer(modifier = GlanceModifier.height(2.dp))
-            Text(
-                text = state.formatTemp(hour.temp, isEn),
-                style = TextStyle(color = palette.primaryText, fontSize = if (showPrecipLine) 11.sp else 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                maxLines = 1
-            )
-            Spacer(modifier = GlanceModifier.height(2.dp))
-            Text(
-                text = "${windArrow(hour.windDirDeg)} ${state.formatWind(hour.windSpeed, isEn)}",
-                style = TextStyle(color = palette.primaryText, fontSize = 9.sp, textAlign = TextAlign.Center),
-                maxLines = 1
-            )
-            val hasPrecip = showPrecipLine && (hour.precipMm >= 0.1 || hour.snowCm >= 0.1)
-            if (hasPrecip) {
-                Spacer(modifier = GlanceModifier.height(2.dp))
-                Text(
-                    text = "${if (hour.isSnow) "❄" else "💧"} ${hour.precipAmountText}",
-                    style = TextStyle(color = precipColor, fontSize = 8.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
-                    maxLines = 1
-                )
-            }
-        }
-    }
-
-    @Composable
-    fun ViewModeFooter(
-        state: DailyWidgetStateV2,
-        palette: WidgetColorPalette,
-        isEn: Boolean,
-        verticalPaddingDp: Int = 6,
-        interactive: Boolean = true
-    ) {
-        Row(
-            modifier = GlanceModifier
-                .fillMaxWidth()
-                .background(palette.footerBg)
-                .cornerRadius(16.dp)
-                .padding(3.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            val isFiveDay = state.viewMode == ForecastViewModeV2.FIVE_DAY
-            Text(
-                text = if (isEn) "5 DAYS" else "5 ДНЕЙ",
-                style = TextStyle(
-                    color = if (isFiveDay) palette.activeTabText else palette.secondaryText,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                ),
-                modifier = GlanceModifier
-                    .defaultWeight()
-                    .let { if (interactive) it.clickable(actionRunCallback<ShowFiveDayForecastAction>()) else it }
-                    .background(if (isFiveDay) palette.activeTabBg else palette.footerBg)
-                    .cornerRadius(14.dp)
-                    .padding(vertical = verticalPaddingDp.dp)
-            )
-            Text(
-                text = if (isEn) "HOURLY" else "ПОЧАСОВОЙ",
-                style = TextStyle(
-                    color = if (!isFiveDay) palette.activeTabText else palette.secondaryText,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                ),
-                modifier = GlanceModifier
-                    .defaultWeight()
-                    .let { if (interactive) it.clickable(actionRunCallback<ShowHourlyForecastAction>()) else it }
-                    .background(if (!isFiveDay) palette.activeTabBg else palette.footerBg)
-                    .cornerRadius(14.dp)
-                    .padding(vertical = verticalPaddingDp.dp)
-            )
-        }
-    }
 }

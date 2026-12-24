@@ -9,11 +9,13 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.wuwidget.R
 import com.example.wuwidget.cover.WeatherCoverActivity
 import com.example.wuwidget.data.WeatherTimeUtils
+import java.time.LocalTime
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -22,17 +24,20 @@ object WeatherNotificationManager {
 
     private const val CHANNEL_LIVE_STATUS = "wu_live_status_channel"
     private const val CHANNEL_ALERTS = "wu_alerts_channel"
+    private const val CHANNEL_PRECIPITATION = "wu_precipitation_channel"
     private const val LEGACY_CHANNEL_DIGEST = "wu_digest_channel"
 
     private const val NOTIF_ID_LIVE_STATUS = 1001
     private const val NOTIF_ID_PRESSURE_ALERT = 1002
     private const val NOTIF_ID_AURORA_ALERT = 1003
     private const val NOTIF_ID_SEVERE_ALERT = 1004
+    private const val NOTIF_ID_PRECIPITATION = 1005
 
     private const val REQ_CODE_LIVE_OPEN = 101
     private const val REQ_CODE_PRESSURE_OPEN = 102
     private const val REQ_CODE_AURORA_OPEN = 103
     private const val REQ_CODE_SEVERE_OPEN = 104
+    private const val REQ_CODE_PRECIPITATION_OPEN = 105
     private const val REQ_CODE_ACTION_REFRESH = 201
     private const val REQ_CODE_ACTION_NEXT_CITY = 202
 
@@ -64,7 +69,18 @@ object WeatherNotificationManager {
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
             }
 
+            // Separate from the storm warnings, so that rain notices can be turned off on their own.
+            val precipitationChannel = NotificationChannel(
+                CHANNEL_PRECIPITATION,
+                "Rain Soon (Скоро осадки)",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Сообщает о дожде или снеге за несколько часов до начала"
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+            }
+
             manager.createNotificationChannel(liveStatusChannel)
+            manager.createNotificationChannel(precipitationChannel)
             manager.createNotificationChannel(alertsChannel)
         }
     }
@@ -136,6 +152,7 @@ object WeatherNotificationManager {
      * Builds Android 17 (API 37) MetricStyle displaying up to 3 structured live metrics
      * with semantic coloring and critical metric designation for status bar chip / lock screen / AOD.
      */
+    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
     private fun buildMetricStyle(
         state: DailyWidgetStateV2,
         cityName: String,
@@ -366,6 +383,8 @@ object WeatherNotificationManager {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setRequestPromotedOngoing(true)
 
+        if (state.isStale()) builder.setSubText(state.updateLabel())
+
         buildShortCriticalText(state)?.let { chipText ->
             builder.setShortCriticalText(chipText)
         }
@@ -492,6 +511,27 @@ object WeatherNotificationManager {
 
         try {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_AURORA_ALERT, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /** [text] says when rain or snow starts. At night it comes without a sound. */
+    @SuppressLint("MissingPermission")
+    fun showPrecipitationAlert(context: Context, cityName: String, text: String, isEn: Boolean) {
+        createChannels(context)
+        val notification = NotificationCompat.Builder(context, CHANNEL_PRECIPITATION)
+            .setSmallIcon(R.drawable.ic_notif_weather)
+            .setContentTitle(if (isEn) "Precipitation soon: $cityName" else "Скоро осадки: $cityName")
+            .setContentText(text)
+            .setContentIntent(openAppPendingIntent(context, REQ_CODE_PRECIPITATION_OPEN))
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setSilent(LocalTime.now().hour !in 7..22)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIF_ID_PRECIPITATION, notification)
         } catch (_: SecurityException) {
         }
     }

@@ -38,6 +38,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.work.WorkManager
 import com.example.wuwidget.network.LocationSearchResult
+import com.example.wuwidget.network.OpenMeteoGeocodingClient
 import com.example.wuwidget.network.WuClient
 import com.example.wuwidget.network.getSettlementName
 import com.example.wuwidget.network.toSearchResults
@@ -110,14 +111,18 @@ class MainActivity : ComponentActivity() {
             val stateFlow = remember { WeatherStorageV2.observeState(this@MainActivity) }
             val storedState by stateFlow.collectAsState(initial = DailyWidgetStateV2())
 
-            fun updateDisplay(
-                refreshWidgets: Boolean = false,
-                transform: (DailyWidgetStateV2) -> DailyWidgetStateV2
-            ) {
+            fun updateDisplay(transform: (DailyWidgetStateV2) -> DailyWidgetStateV2) {
                 scope.launch {
-                    val updated = WeatherStorageV2.updateState(context, transform)
-                    WeatherNotificationManager.updateLiveStatus(context, updated)
-                    if (refreshWidgets) WidgetUpdater.updateAll(context)
+                    WeatherNotificationManager.updateLiveStatus(context, WeatherStorageV2.updateState(context, transform))
+                }
+            }
+
+            fun changeUnits(transform: (DailyWidgetStateV2) -> DailyWidgetStateV2) {
+                scope.launch {
+                    WeatherNotificationManager.updateLiveStatus(context, WeatherStorageV2.updateState(context, transform))
+                    WidgetUpdater.updateAll(context)
+                    // The saved warning has its units in the text, so it is written again.
+                    WeatherSyncWorker.enqueueImmediate(context)
                 }
             }
 
@@ -142,7 +147,6 @@ class MainActivity : ComponentActivity() {
             }
 
             val hasBuildKey = BuildConfig.WU_API_KEY.isNotBlank()
-            val hasEffectiveKey = apiKey.isNotBlank() || hasBuildKey
             val effectiveKey = apiKey.ifBlank { BuildConfig.WU_API_KEY }.trim()
 
             suspend fun updateLocation(transform: (DailyWidgetStateV2) -> DailyWidgetStateV2) {
@@ -181,21 +185,8 @@ class MainActivity : ComponentActivity() {
 
                             updateLocation { current ->
                                 if (current.activeCity.geocode != requestedCity) return@updateLocation current
-                                val updatedCities = current.cities.toMutableList()
-                                val selectedIdx = current.selectedCityIndex.coerceIn(0, (updatedCities.size - 1).coerceAtLeast(0))
-                                val cityName = placeName.ifBlank { "GPS (${newGeo})" }
-                                if (updatedCities.isNotEmpty()) {
-                                    updatedCities[selectedIdx] = CityItem(cityName, newGeo, "")
-                                } else {
-                                    updatedCities.add(CityItem(cityName, newGeo, ""))
-                                }
-                                current.copy(
-                                    cities = updatedCities,
-                                    locationName = cityName,
-                                    locationTimezone = "",
-                                    apiKeyOverride = apiKey.trim(),
-                                    lastError = ""
-                                )
+                                current.withGpsCity(placeName.ifBlank { "GPS ($newGeo)" }, newGeo)
+                                    .copy(apiKeyOverride = apiKey.trim(), lastError = "")
                             }
 
                             WeatherSyncWorker.schedulePeriodic(this@MainActivity, storedState.updateIntervalMinutes.toLong())
@@ -670,7 +661,7 @@ class MainActivity : ComponentActivity() {
                                             Button(onClick = {}, modifier = Modifier.weight(1f)) { Text(unit.name, style = MaterialTheme.typography.bodySmall) }
                                         } else {
                                             OutlinedButton(onClick = {
-                                                updateDisplay(refreshWidgets = true) { it.copy(tempUnit = unit) }
+                                                changeUnits { it.copy(tempUnit = unit) }
                                             }, modifier = Modifier.weight(1f)) { Text(unit.name, style = MaterialTheme.typography.bodySmall) }
                                         }
                                     }
@@ -684,7 +675,7 @@ class MainActivity : ComponentActivity() {
                                             Button(onClick = {}, modifier = Modifier.weight(1f)) { Text(unit.name, style = MaterialTheme.typography.bodySmall) }
                                         } else {
                                             OutlinedButton(onClick = {
-                                                updateDisplay(refreshWidgets = true) { it.copy(pressureUnit = unit) }
+                                                changeUnits { it.copy(pressureUnit = unit) }
                                             }, modifier = Modifier.weight(1f)) { Text(unit.name, style = MaterialTheme.typography.bodySmall) }
                                         }
                                     }
@@ -698,7 +689,7 @@ class MainActivity : ComponentActivity() {
                                             Button(onClick = {}, modifier = Modifier.weight(1f)) { Text(unit.name, style = MaterialTheme.typography.bodySmall) }
                                         } else {
                                             OutlinedButton(onClick = {
-                                                updateDisplay(refreshWidgets = true) { it.copy(windUnit = unit) }
+                                                changeUnits { it.copy(windUnit = unit) }
                                             }, modifier = Modifier.weight(1f)) { Text(unit.name, style = MaterialTheme.typography.bodySmall) }
                                         }
                                     }
@@ -838,17 +829,12 @@ class MainActivity : ComponentActivity() {
                                         searchError = if (isEn) "Enter city name to search" else "Введите название города для поиска"
                                         return@Button
                                     }
-                                    if (!hasEffectiveKey) {
-                                        searchError = if (isEn) "Provide WU API Key to search" else "Укажите API Key для выполнения поиска"
-                                        return@Button
-                                    }
                                     scope.launch {
                                         isSearching = true
                                         searchError = ""
                                         searchResults = emptyList()
                                         try {
-                                            val response = WuClient.api.searchLocation(query = query, apiKey = effectiveKey, language = if (isEn) "en-US" else "ru-RU")
-                                            val results = response.toSearchResults()
+                                            val results = searchCities(query, effectiveKey, isEn)
                                             if (results.isEmpty()) searchError = if (isEn) "Nothing found for \"$query\"" else "Ничего не найдено по запросу \"$query\""
                                             else searchResults = results
                                         } catch (e: Exception) {
@@ -1045,6 +1031,13 @@ class MainActivity : ComponentActivity() {
             lastGps != null -> lastGps
             else -> lastNet
         }
+    }
+
+    /** Weather Underground is only asked when the free search finds nothing and there is a key. */
+    private suspend fun searchCities(query: String, wuKey: String, isEn: Boolean): List<LocationSearchResult> {
+        val found = OpenMeteoGeocodingClient.api.search(query, if (isEn) "en" else "ru").toSearchResults()
+        if (found.isNotEmpty() || wuKey.isBlank()) return found
+        return WuClient.api.searchLocation(query, language = if (isEn) "en-US" else "ru-RU", apiKey = wuKey).toSearchResults()
     }
 
     private fun isValidGeocode(geocode: String): Boolean {

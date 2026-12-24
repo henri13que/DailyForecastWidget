@@ -282,102 +282,48 @@ class WeatherSyncWorker(
             val currentUv = hourly.uvIndex?.getOrNull(currentHourIndex)
             val currentPrecipRate = ((hourly.rain?.getOrNull(currentHourIndex) ?: 0.0) + (hourly.showers?.getOrNull(currentHourIndex) ?: 0.0)).coerceAtLeast(0.0)
 
-            var auroraAlert = ""
             var auroraProb = 0
             if (WeatherTimeUtils.isNightNow(todaySunrise, todaySunset, response.timezone.orEmpty())) {
                 try {
-                    val auroraResp = AuroraClient.api.getAuroraForecast()
-                    val prob = getAuroraProbability(latitude, longitude, auroraResp)
-                    if (prob >= 90) {
-                        auroraProb = prob
-                        auroraAlert = if (isEn) "🟢 Aurora probability $prob%!" else "🟢 Вероятность сияния $prob%!"
-                    }
+                    val prob = getAuroraProbability(latitude, longitude, AuroraClient.api.getAuroraForecast())
+                    if (prob >= 90) auroraProb = prob
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {}
             }
 
-            var hasSharpPressureDrop = false
-            var pressureDropMb = 0.0
-            var severeAlertCategory: String? = null
-            val smartAlert = when {
-                auroraAlert.isNotBlank() -> auroraAlert
-                alertMessage.isNotBlank() -> {
-                    severeAlertCategory = "wu_alert"
-                    alertMessage
-                }
-                else -> {
-                    val maxWindNow = hourly.windSpeed?.getOrNull(currentHourIndex) ?: 0.0
-                    val maxRainNow = (hourly.rain?.getOrNull(currentHourIndex) ?: 0.0) + (hourly.showers?.getOrNull(currentHourIndex) ?: 0.0)
-                    val maxSnowNow = hourly.snowfall?.getOrNull(currentHourIndex) ?: 0.0
-                    val currentWmo = hourly.weatherCode?.getOrNull(currentHourIndex) ?: 0
-                    val totalRainToday = daily.rainSum?.firstOrNull() ?: 0.0
-                    val currentTempVal = response.current?.temperature ?: 0.0
-
-                    val basePressure = currentPress ?: hourly.pressure?.getOrNull(currentHourIndex)
-                    val minPressure6h = if (currentHourIndex in 0 until hourlyTimes.lastIndex) {
-                        (currentHourIndex + 1..minOf(currentHourIndex + 6, hourlyTimes.lastIndex))
-                            .mapNotNull { hourly.pressure?.getOrNull(it) }
-                            .minOrNull()
-                    } else null
-                    val minPressure12h = if (currentHourIndex in 0 until hourlyTimes.lastIndex) {
-                        (currentHourIndex + 1..minOf(currentHourIndex + 12, hourlyTimes.lastIndex))
-                            .mapNotNull { hourly.pressure?.getOrNull(it) }
-                            .minOrNull()
-                    } else null
-                    val drop6h = if (basePressure != null && minPressure6h != null) basePressure - minPressure6h else 0.0
-                    val drop12h = if (basePressure != null && minPressure12h != null) basePressure - minPressure12h else 0.0
-                    pressureDropMb = maxOf(drop6h, drop12h)
-                    hasSharpPressureDrop = drop6h >= 5.0 || drop12h >= 8.0
-                    val dropFormatted = WeatherNotificationManager.formatPressureDrop(
-                        pressureDropMb,
-                        initialState.pressureUnit,
-                        isEn
+            val conditions = if (currentHourIndex < 0) emptyList() else {
+                (currentHourIndex..minOf(currentHourIndex + WeatherAlerts.LOOKAHEAD_HOURS, hourlyTimes.lastIndex)).map { index ->
+                    HourConditions(
+                        time = currentHour.plusHours((index - currentHourIndex).toLong()),
+                        windKmh = hourly.windSpeed?.getOrNull(index) ?: 0.0,
+                        rainMm = (hourly.rain?.getOrNull(index) ?: 0.0) + (hourly.showers?.getOrNull(index) ?: 0.0),
+                        snowCm = hourly.snowfall?.getOrNull(index) ?: 0.0,
+                        precipChance = hourly.precipitationProbability?.getOrNull(index)?.roundToInt() ?: 0,
+                        wmoCode = hourly.weatherCode?.getOrNull(index),
+                        pressureMb = hourly.pressure?.getOrNull(index)
                     )
-
-                    when {
-                        maxWindNow > 90.0 -> {
-                            severeAlertCategory = "hurricane_wind"
-                            if (isEn) "🌪 Hurricane wind (${maxWindNow.roundToInt()} km/h)" else "🌪 Ураганный ветер (${maxWindNow.roundToInt()} км/ч)"
-                        }
-                        currentWmo in listOf(95, 96, 99) -> {
-                            severeAlertCategory = "thunderstorm"
-                            if (isEn) "⚡ Thunderstorm and storm" else "⚡ Гроза и шторм"
-                        }
-                        currentWmo in listOf(56, 57, 66, 67) -> {
-                            severeAlertCategory = "freezing_rain"
-                            if (isEn) "⚠️ Freezing rain / Ice" else "⚠️ Ледяной дождь / гололед"
-                        }
-                        maxWindNow > 60.0 -> {
-                            severeAlertCategory = "storm_wind"
-                            if (isEn) "⚠️ Stormy wind (${maxWindNow.roundToInt()} km/h)" else "⚠️ Штормовой ветер (${maxWindNow.roundToInt()} км/ч)"
-                        }
-                        (maxSnowNow > 0.1 || currentWmo in listOf(71, 73, 75, 77, 85, 86)) && maxWindNow > 40.0 -> {
-                            severeAlertCategory = "blizzard"
-                            if (isEn) "❄️ Blizzard and stormy wind" else "❄️ Метель и штормовой ветер"
-                        }
-                        maxSnowNow > 1.0 || currentWmo in listOf(75, 86) -> {
-                            severeAlertCategory = "heavy_snow"
-                            if (isEn) "❄️ Heavy snowfall" else "❄️ Сильный снегопад"
-                        }
-                        maxRainNow > 10.0 || totalRainToday > 50.0 -> {
-                            severeAlertCategory = "heavy_rain"
-                            if (isEn) "🌧 Heavy rain / Flood risk" else "🌧 Угроза подтопления / ливень"
-                        }
-                        hasSharpPressureDrop -> if (isEn) "📉 Sharp pressure drop (-$dropFormatted)" else "📉 Резкое падение давления (-$dropFormatted)"
-                        currentWmo in listOf(45, 48) -> if (isEn) "🌫 Dense fog" else "🌫 Густой туман"
-                        currentTempVal >= 35.0 -> {
-                            severeAlertCategory = "extreme_heat"
-                            if (isEn) "🔥 Extreme heat (${currentTempVal.roundToInt()}°)" else "🔥 Аномальная жара (${currentTempVal.roundToInt()}°)"
-                        }
-                        currentTempVal <= -25.0 -> {
-                            severeAlertCategory = "severe_frost"
-                            if (isEn) "🧊 Severe frost (${currentTempVal.roundToInt()}°)" else "🧊 Сильный мороз (${currentTempVal.roundToInt()}°)"
-                        }
-                        currentUv != null && currentUv > 7.0 -> if (isEn) "☀️ High UV index (${currentUv.toInt()})" else "☀️ Высокий УФ-индекс (${currentUv.toInt()})"
-                        else -> ""
-                    }
                 }
+            }
+            val currentTemperature = response.current?.temperature
+            val hazard = WeatherAlerts.hazard(conditions, currentTemperature, daily.rainSum?.firstOrNull() ?: 0.0)
+            val pressureDrop = WeatherAlerts.sharpPressureDrop(conditions, currentPress)
+            val precipitationStart = WeatherAlerts.precipitationStart(conditions)
+
+            // Dangerous weather always comes before the aurora. The texts use the units chosen at the time of saving.
+            fun severeAlert(state: DailyWidgetStateV2): String = alertMessage.ifBlank {
+                hazard?.let { WeatherAlerts.hazardText(it, nowAtLocation, currentTemperature, state) }.orEmpty()
+            }
+            fun minorAlert(state: DailyWidgetStateV2): String = when {
+                auroraProb > 0 -> if (isEn) "🟢 Aurora probability $auroraProb%!" else "🟢 Вероятность сияния $auroraProb%!"
+                pressureDrop != null -> {
+                    val drop = WeatherNotificationManager.formatPressureDrop(pressureDrop, state.pressureUnit, isEn)
+                    if (isEn) "📉 Sharp pressure drop (-$drop)" else "📉 Резкое падение давления (-$drop)"
+                }
+                conditions.firstOrNull()?.wmoCode in listOf(45, 48) -> if (isEn) "🌫 Dense fog" else "🌫 Густой туман"
+                currentUv != null && currentUv > 7.0 ->
+                    if (isEn) "☀️ High UV index (${currentUv.toInt()})" else "☀️ Высокий УФ-индекс (${currentUv.toInt()})"
+                else -> ""
             }
 
             val aqHourIndex = airQualityHourly?.time?.indexOfFirst { it.startsWith(nowLocationHourStr) }
@@ -393,7 +339,8 @@ class WeatherSyncWorker(
             val currentWindDirDeg = hourly.windDirection?.getOrNull(currentHourIndex)?.roundToInt()
             val currentWindGusts = hourly.windGusts?.getOrNull(currentHourIndex)?.roundToInt()
 
-            val updated = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            val updatedAtMillis = System.currentTimeMillis()
+            val updated = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(updatedAtMillis))
             val temperatureDelta = response.current?.temperature?.let { temperature ->
                 recordAndCompare(
                     WeatherHistoryEntity(
@@ -422,6 +369,7 @@ class WeatherSyncWorker(
                     locationName = resolvedName,
                     locationTimezone = response.timezone.orEmpty(),
                     updatedAt = updated,
+                    updatedAtMillis = updatedAtMillis,
                     currentTemperature = response.current?.temperature?.roundToInt(),
                     temperatureDeltaCelsius = temperatureDelta,
                     currentApparentTemperature = currentApparent,
@@ -435,7 +383,7 @@ class WeatherSyncWorker(
                     days = dailyItems,
                     chartPoints = chartPoints,
                     hourlyItems = hourlyItems,
-                    alertMessage = smartAlert,
+                    alertMessage = severeAlert(state).ifBlank { minorAlert(state) },
                     europeanAqi = airQuality?.europeanAqi?.roundToInt(),
                     pm25 = airQuality?.pm25,
                     pm10 = airQuality?.pm10,
@@ -457,28 +405,43 @@ class WeatherSyncWorker(
 
             WeatherNotificationManager.updateLiveStatus(appContext, saved)
 
-            if (hasSharpPressureDrop &&
+            StaleForecastWorker.schedule(appContext, saved)
+
+            if (pressureDrop != null &&
                 WeatherStorageV2.tryAcquireAlertSlot(appContext, "${activeCity.geocode}:pressure")
             ) {
                 WeatherNotificationManager.showPressureDropAlert(
                     context = appContext,
                     cityName = resolvedName,
-                    pressureDiffMb = pressureDropMb,
+                    pressureDiffMb = pressureDrop,
                     isEn = isEn,
                     pressureUnit = saved.pressureUnit
                 )
             }
 
-            if (auroraProb >= 90 &&
+            if (auroraProb > 0 &&
                 WeatherStorageV2.tryAcquireAlertSlot(appContext, "${activeCity.geocode}:aurora")
             ) {
                 WeatherNotificationManager.showAuroraAlert(appContext, resolvedName, auroraProb, isEn)
             }
 
-            if (severeAlertCategory != null && smartAlert.isNotBlank() &&
-                WeatherStorageV2.tryAcquireAlertSlot(appContext, "${activeCity.geocode}:severe:$severeAlertCategory")
+            val severe = severeAlert(saved)
+            if (severe.isNotBlank()) {
+                // One notice in advance and another when the hazard arrives.
+                val isAhead = alertMessage.isBlank() && hazard?.start != null
+                val category = if (alertMessage.isNotBlank()) "wu_alert" else hazard?.hazard?.key + if (isAhead) ":ahead" else ""
+                val cooldown = if (isAhead) TimeUnit.HOURS.toMillis(12) else AlertCooldownPolicy.DEFAULT_COOLDOWN_MS
+                if (WeatherStorageV2.tryAcquireAlertSlot(
+                        appContext, "${activeCity.geocode}:severe:$category", cooldownMillis = cooldown
+                    )
+                ) {
+                    WeatherNotificationManager.showSevereWeatherAlert(appContext, resolvedName, severe, isEn)
+                }
+            } else if (precipitationStart != null &&
+                WeatherStorageV2.tryAcquireAlertSlot(appContext, "${activeCity.geocode}:precipitation")
             ) {
-                WeatherNotificationManager.showSevereWeatherAlert(appContext, resolvedName, smartAlert, isEn)
+                val text = WeatherAlerts.precipitationText(precipitationStart, nowAtLocation, isEn)
+                WeatherNotificationManager.showPrecipitationAlert(appContext, resolvedName, text, isEn)
             }
 
             updateWidgets()
@@ -611,7 +574,12 @@ class WeatherSyncWorker(
     }
 
     companion object {
-        fun enqueueImmediate(context: Context) {
+        /** For a widget without a forecast. Keeps a waiting retry, so that its growing delay is not reset. */
+        fun enqueueFirstForecast(context: Context, state: DailyWidgetStateV2) {
+            if (state.needsFirstForecast) enqueueImmediate(context, ExistingWorkPolicy.KEEP)
+        }
+
+        fun enqueueImmediate(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
             val request = OneTimeWorkRequestBuilder<WeatherSyncWorker>()
                 .setConstraints(
                     Constraints.Builder()
@@ -621,7 +589,7 @@ class WeatherSyncWorker(
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "WeatherSyncWorkV2_Immediate",
-                ExistingWorkPolicy.REPLACE,
+                policy,
                 request
             )
         }
