@@ -2,12 +2,11 @@ package com.example.wuwidget.widget
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
 import com.example.wuwidget.data.DayForecastItem
@@ -24,7 +23,10 @@ internal data class OverlayPoint(
     val waterMm: Double,
     val isSnow: Boolean,
     val isNight: Boolean
-)
+) {
+    /** Day of this point when the plot is split into [days] equal parts; always 0 for the hourly chart. */
+    fun group(days: Int): Int = (x * days).toInt()
+}
 
 internal data class OverlayChartColors(
     val temperature: Int,
@@ -40,9 +42,8 @@ internal data class OverlayChartColors(
  * and amounts share one transparent plot. The highs and lows are labelled on the line.
  */
 internal object OverlayChartRenderer {
-    /** Keeps drizzle from filling the whole chart. */
-    private const val MIN_SCALE_MM = 2.0
-    private const val MAX_BAR_SHARE = 0.5f
+    /** Tallest bar as a share of the plot; only a day with very much precipitation reaches it. */
+    const val MAX_BAR_SHARE = 0.9f
 
     /** Lower charts have no room for labels; the columns above still show the temperatures. */
     private const val MIN_LABELLED_HEIGHT_DP = 36f
@@ -119,38 +120,29 @@ internal object OverlayChartRenderer {
             points.forEach { lineTo(it.x * width, chanceY(it)) }
             lineTo(width.toFloat(), chanceY(points.last()))
         }
-        val area = Path(chance).apply {
-            lineTo(width.toFloat(), bottom)
-            lineTo(0f, bottom)
-            close()
-        }
-        fill.shader = LinearGradient(
-            0f, top, 0f, bottom,
-            ColorUtils.setAlphaComponent(colors.rain, 82), ColorUtils.setAlphaComponent(colors.rain, 20),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawPath(area, fill)
-        fill.shader = null
-        stroke.color = colors.rain
-        stroke.strokeWidth = 1.5f * dp
+        // Pale and dashed, so it is not taken for the amount.
+        stroke.color = ColorUtils.setAlphaComponent(colors.rain, 153)
+        stroke.strokeWidth = 1f * dp
+        stroke.pathEffect = DashPathEffect(floatArrayOf(3f * dp, 4f * dp), 0f)
         canvas.drawPath(chance, stroke)
+        stroke.pathEffect = null
 
-        val scale = maxOf(MIN_SCALE_MM, points.maxOf { it.waterMm })
-        points.filter { it.waterMm > 0.0 }.forEach { point ->
-            val barHeight = (point.waterMm / scale * plotHeight * MAX_BAR_SHARE).toFloat().coerceAtLeast(1.5f * dp)
-            fill.color = ColorUtils.setAlphaComponent(if (point.isSnow) colors.snow else colors.rain, 190)
+        val bars = ForecastSummary.barShares(points.map { it.waterMm }) { points[it].group(dividers) }
+        points.forEachIndexed { index, point ->
+            if (point.waterMm <= 0.0) return@forEachIndexed
+            val barHeight = (bars[index] * plotHeight * MAX_BAR_SHARE).coerceAtLeast(1.5f * dp)
+            fill.color = ColorUtils.setAlphaComponent(if (point.isSnow) colors.snow else colors.rain, 242)
             canvas.drawRect(point.x * width - step * 0.3f, bottom - barHeight, point.x * width + step * 0.3f, bottom, fill)
         }
 
-        val lowest = points.minOf { it.temperature }
-        val range = (points.maxOf { it.temperature } - lowest).coerceAtLeast(4)
         val hasLabels = heightDp >= MIN_LABELLED_HEIGHT_DP
         // Room for a label above the highest point and below the lowest one.
         val labelRoom = if (hasLabels) (LABEL_SIZE_DP + 3f) * dp else 3f * dp
         val lineTop = top + labelRoom
         val lineBottom = bottom - labelRoom
-        val line = points.map {
-            PointF(it.x * width, lineBottom - (it.temperature - lowest).toFloat() / range * (lineBottom - lineTop))
+        val heights = ForecastSummary.temperatureShares(points.map { it.temperature })
+        val line = points.mapIndexed { index, point ->
+            PointF(point.x * width, lineBottom - heights[index] * (lineBottom - lineTop))
         }
         stroke.color = colors.temperature
         stroke.strokeWidth = 2.5f * dp
@@ -190,7 +182,7 @@ internal object OverlayChartRenderer {
         val drawn = mutableListOf<RectF>()
         // The most extreme values go first, so they win when neighbouring days' labels would overlap.
         val temperatures = points.map { it.temperature }
-        val extremes = ForecastSummary.extremes(temperatures) { (points[it].x * dividers).toInt() }
+        val extremes = ForecastSummary.extremes(temperatures) { points[it].group(dividers) }
             .sortedBy { (index, isHigh) -> if (isHigh) -temperatures[index] else temperatures[index] }
         val (highs, lows) = extremes.partition { it.second }
         for ((index, isHigh) in highs + lows) {

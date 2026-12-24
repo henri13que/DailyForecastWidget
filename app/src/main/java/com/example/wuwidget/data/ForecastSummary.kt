@@ -1,6 +1,7 @@
 package com.example.wuwidget.data
 
 import java.util.Locale
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal enum class Sky { CLEAR, PARTLY_CLOUDY, CLOUDY, FOG, WIND, RAIN, SNOW, THUNDER }
@@ -12,8 +13,11 @@ internal object ForecastSummary {
     /** Open-Meteo: 7 cm of snow is about 10 mm of water. */
     private const val SNOW_CM_PER_WATER_MM = 0.7
 
-    /** Keeps drizzle from filling the whole chart. */
-    private const val MIN_CHART_SCALE_MM = 2.0
+    /** Below this total a day only gets trace bars. */
+    private const val TRACE_TOTAL_MM = 1.0
+
+    /** A day with this much water, or more, has a full height bar. */
+    private const val VERY_WET_TOTAL_MM = 20.0
 
     fun sky(iconCode: Int): Sky = when (iconCode) {
         in 1..4, 37, 38, 47 -> Sky.THUNDER
@@ -41,8 +45,30 @@ internal object ForecastSummary {
 
     fun waterMm(hour: HourForecastItem): Double = waterMm(hour.precipMm, hour.snowCm)
 
-    fun chartScaleMm(hours: List<HourForecastItem>): Double =
-        maxOf(MIN_CHART_SCALE_MM, hours.maxOfOrNull(::waterMm) ?: 0.0)
+    /**
+     * Bar heights from 0 to 1 on a fixed scale, so that days can be compared: the tallest bar of every group (a day,
+     * or the whole period) stands for its total. 1–2 mm is visible but low; 0 with some water means a trace.
+     */
+    fun barShares(waterMm: List<Double>, group: (Int) -> Int = { 0 }): List<Float> {
+        val heights = waterMm.indices.groupBy(group).mapValues { (_, indices) ->
+            val total = indices.sumOf { waterMm[it] }
+            val share = if (total < TRACE_TOTAL_MM) 0.0 else (total / VERY_WET_TOTAL_MM).coerceAtMost(1.0).pow(0.7)
+            share to indices.maxOf { waterMm[it] }
+        }
+        return waterMm.mapIndexed { index, water ->
+            val (share, wettest) = heights.getValue(group(index))
+            if (water <= 0.0) 0f else (share * water / wettest).toFloat()
+        }
+    }
+
+    /** Places from 0 (bottom) to 1 (top) that use the full height even when the temperature hardly changes. */
+    fun temperatureShares(temperatures: List<Int>): List<Float> {
+        val lowest = temperatures.minOrNull() ?: return emptyList()
+        val range = temperatures.max() - lowest
+        // One degree takes the middle half, and an even temperature stays in the middle.
+        val shown = maxOf(range, 2)
+        return temperatures.map { (it - lowest + (shown - range) / 2f) / shown }
+    }
 
     /** When precipitation starts, or when it stops if the first forecast hour is already wet. */
     fun precipitationSummary(hours: List<HourForecastItem>, isEn: Boolean): String {

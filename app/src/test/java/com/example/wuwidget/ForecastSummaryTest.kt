@@ -1,7 +1,9 @@
 package com.example.wuwidget
 
+import com.example.wuwidget.cover.WeatherEffects
 import com.example.wuwidget.data.ForecastSummary
 import com.example.wuwidget.data.HourForecastItem
+import com.example.wuwidget.data.Sky
 import com.example.wuwidget.v2.DailyWidgetStateV2
 import com.example.wuwidget.v2.ForecastViewModeV2
 import com.example.wuwidget.v2.MainWidgetLayout
@@ -42,9 +44,34 @@ class ForecastSummaryTest {
     }
 
     @Test
-    fun chartScaleHasFloorAndConvertsSnowToWater() {
-        assertEquals(2.0, ForecastSummary.chartScaleMm(listOf(hour("08:00", rain = 0.3))), 0.001)
-        assertEquals(10.0, ForecastSummary.chartScaleMm(listOf(hour("08:00", snow = 7.0))), 0.001)
+    fun barsUseOneScaleForAllDays() {
+        fun tallest(total: Double) = ForecastSummary.barShares(listOf(total / 2, total / 2, 0.0)).max()
+        assertEquals(0f, tallest(0.9), 0.001f)
+        assertEquals(0.12f, tallest(1.0), 0.01f)
+        assertEquals(0.2f, tallest(2.0), 0.01f)
+        assertEquals(1f, tallest(20.0), 0.001f)
+        assertEquals(1f, tallest(60.0), 0.001f)
+        // A wet day does not change the bars of the day before it.
+        val days = ForecastSummary.barShares(listOf(1.0, 1.0, 5.0, 15.0)) { it / 2 }
+        assertEquals(tallest(2.0), days[0], 0.001f)
+        assertEquals(listOf(1f / 3, 1f), days.drop(2))
+        assertEquals(10.0, ForecastSummary.waterMm(0.0, 7.0), 0.001)
+    }
+
+    @Test
+    fun backgroundEffectsFollowTheWeather() {
+        assertEquals(0.4f, WeatherEffects.of(Sky.RAIN, isNight = false, waterMm = 0.0).rain, 0.001f)
+        assertEquals(1f, WeatherEffects.of(Sky.RAIN, isNight = false, waterMm = 9.0).rain, 0.001f)
+        assertEquals(WeatherEffects(sun = 1f), WeatherEffects.of(Sky.CLEAR, isNight = false, waterMm = 0.0))
+        assertEquals(WeatherEffects(stars = 1f), WeatherEffects.of(Sky.CLEAR, isNight = true, waterMm = 0.0))
+    }
+
+    @Test
+    fun smallTemperatureChangesUseTheWholeHeight() {
+        assertEquals(listOf(0f, 0.5f, 1f), ForecastSummary.temperatureShares(listOf(3, 4, 5)))
+        assertEquals(listOf(0.25f, 0.75f), ForecastSummary.temperatureShares(listOf(3, 4)))
+        assertEquals(listOf(0.5f, 0.5f), ForecastSummary.temperatureShares(listOf(3, 3)))
+        assertEquals(emptyList<Float>(), ForecastSummary.temperatureShares(emptyList()))
     }
 
     @Test
