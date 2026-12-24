@@ -38,6 +38,8 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:resizeableActivity="true">
+            <!-- Motorola: use the whole outer display by default; the user can still change the mode. -->
+            <meta-data android:name="moto_cli_default_display_mode" android:value="fullscreen" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

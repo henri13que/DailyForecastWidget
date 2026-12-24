@@ -1,6 +1,7 @@
 package com.example.wuwidget.cover
 
 import android.os.Build
+import android.view.Display
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -79,6 +80,13 @@ private val DAYS_HEIGHT = 90.dp
 private const val MIN_SCALE = 0.6f
 private const val MAX_SCALE = 1.4f
 
+/**
+ * The Razr reports no cutout for the cameras on its outer display. On the Razr 70 Ultra they cover
+ * x 585–1080 and y 923–1272 of 1080x1272 px (system property persist.sys.cli.display_cutout).
+ */
+private const val RAZR_CAMERA_HEIGHT_SHARE = 349f / 1272f
+private const val RAZR_FREE_WIDTH_SHARE = 585f / 1080f
+
 @Composable
 internal fun CoverScreen(
     state: DailyWidgetStateV2?,
@@ -101,7 +109,10 @@ internal fun CoverScreen(
         if (state == null) return@Box
         val isEn = state.appLanguage == "en"
         val hasForecast = state.days.isNotEmpty()
-        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        BoxWithConstraints(
+            Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom = strip?.height ?: 0.dp)))
+        ) {
             // Nothing scrolls: the chart takes the space that is left, and on small displays everything shrinks.
             val fontScale = LocalDensity.current.fontScale
             val fixedHeight = 125.dp + (if (strip == null) 185.dp else 115.dp) * fontScale
@@ -147,8 +158,19 @@ private fun rememberCameraStrip(): CameraStrip? {
     // Read as state, so the strip is found again when the app moves between displays.
     val cutoutBottom = WindowInsets.displayCutout.getBottom(density)
     val window = LocalWindowInfo.current.containerSize
-    return remember(cutoutBottom, window, density) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || cutoutBottom == 0) return@remember null
+    val safeBottom = WindowInsets.safeDrawing.getBottom(density)
+    return remember(cutoutBottom, safeBottom, window, density) {
+        if (cutoutBottom == 0) {
+            val height = window.height * RAZR_CAMERA_HEIGHT_SHARE
+            // In the default mode Motorola ends the window above the cameras, so it is wider than high.
+            val isFullScreenRazr = Build.MANUFACTURER.equals("motorola", ignoreCase = true) &&
+                (view.display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY &&
+                window.height > window.width && safeBottom < height / 2
+            return@remember if (!isFullScreenRazr) null else with(density) {
+                CameraStrip((window.width * RAZR_FREE_WIDTH_SHARE).toDp(), height.toDp(), atEnd = false)
+            }
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@remember null
         val cameras = view.rootWindowInsets?.displayCutout?.boundingRectBottom ?: return@remember null
         if (cameras.isEmpty) return@remember null
         val left = cameras.left
