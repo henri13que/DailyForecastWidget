@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -53,7 +54,12 @@ private val Moon = Color(0xFFF3E7C4)
 private val Cloud = Color(0xFFC3D6E8)
 private val Rain = Color(0xFF7FE3FF)
 private val Snow = Color.White
+private val NightShade = Color(0x24000A24)
+private val LabelShadow = Shadow(Color(0xCC001433), blurRadius = 6f)
 private val Panel = Color(0x33001433)
+
+/** Tallest bar as a share of the plot, so amounts stay below most of the temperature line. */
+private const val MAX_BAR_SHARE = 0.5f
 
 @Composable
 internal fun CoverScreen(
@@ -257,7 +263,10 @@ private fun Metric(label: String, value: String) {
     }
 }
 
-/** Hourly temperature line above precipitation bars, with the chance of precipitation every three hours. */
+/**
+ * One plot for the next 24 hours: temperature line, chance of precipitation as a filled area (0–100%)
+ * and hourly amounts as bars.
+ */
 @Composable
 private fun HourlyChart(
     state: DailyWidgetStateV2,
@@ -275,7 +284,12 @@ private fun HourlyChart(
         fun label(text: String, centerX: Float, top: Float, color: Color, bold: Boolean = false) {
             val layout = measurer.measure(
                 text,
-                TextStyle(color, 11.sp, if (bold) FontWeight.SemiBold else FontWeight.Normal)
+                TextStyle(
+                    color = color,
+                    fontSize = 11.sp,
+                    fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+                    shadow = LabelShadow
+                )
             )
             val left = (centerX - layout.size.width / 2f)
                 .coerceIn(0f, (size.width - layout.size.width).coerceAtLeast(0f))
@@ -286,44 +300,64 @@ private fun HourlyChart(
         val iconSize = 18.dp.toPx()
         val hourTop = size.height - textRow
         val chanceTop = hourTop - textRow
-        val barBottom = chanceTop - 3.dp.toPx()
-        val lineTop = iconSize + textRow + 6.dp.toPx()
-        // With no precipitation the temperature line takes the space of the bars.
-        val lineShare = if (hours.any { CoverForecast.waterMm(it) > 0.0 }) 0.42f else 0.9f
-        val split = lineTop + (barBottom - lineTop) * lineShare
-        val barTop = split + textRow + 4.dp.toPx()
+        // As in the widgets, temperature and precipitation share one plot and may cross.
+        val plotTop = iconSize + 4.dp.toPx()
+        val plotBottom = chanceTop - 3.dp.toPx()
+        val plotHeight = plotBottom - plotTop
 
-        val minTemp = hours.minOf { it.temp }
-        val tempRange = (hours.maxOf { it.temp } - minTemp).coerceAtLeast(4)
-        fun y(temp: Int) = split - (temp - minTemp).toFloat() / tempRange * (split - lineTop)
+        hours.forEachIndexed { index, hour ->
+            if (hour.isNight == true) {
+                drawRect(NightShade, Offset(side + step * index, plotTop), Size(step, plotHeight))
+            }
+        }
 
-        drawLine(Secondary.copy(alpha = 0.4f), Offset(side, barBottom), Offset(size.width - side, barBottom), 1.dp.toPx())
+        val chance = Path()
+        hours.forEachIndexed { index, hour ->
+            val chanceY = plotBottom - hour.precipChance.coerceIn(0, 100) / 100f * plotHeight
+            if (index == 0) chance.moveTo(side, chanceY)
+            chance.lineTo(x(index), chanceY)
+            if (index == hours.lastIndex) chance.lineTo(size.width - side, chanceY)
+        }
+        val chanceArea = Path().apply {
+            addPath(chance)
+            lineTo(size.width - side, plotBottom)
+            lineTo(side, plotBottom)
+            close()
+        }
+        drawPath(
+            chanceArea,
+            Brush.verticalGradient(listOf(Rain.copy(alpha = 0.32f), Rain.copy(alpha = 0.08f)), plotTop, plotBottom)
+        )
+        drawPath(chance, Rain, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawLine(Secondary.copy(alpha = 0.4f), Offset(side, plotBottom), Offset(size.width - side, plotBottom), 1.dp.toPx())
 
         val scale = CoverForecast.chartScaleMm(hours)
-        val wettest = hours.indices.maxBy { CoverForecast.waterMm(hours[it]) }
+        val barWidth = step * 0.6f
         hours.forEachIndexed { index, hour ->
             val water = CoverForecast.waterMm(hour)
             if (water > 0.0) {
-                val height = (water / scale * (barBottom - barTop)).toFloat().coerceAtLeast(2.dp.toPx())
-                val width = step * 0.7f
+                val height = (water / scale * plotHeight * MAX_BAR_SHARE).toFloat().coerceAtLeast(2.dp.toPx())
                 drawRoundRect(
                     if (hour.isSnow) Snow else Rain,
-                    Offset(x(index) - width / 2, barBottom - height),
-                    Size(width, height),
-                    CornerRadius(2.dp.toPx())
+                    Offset(x(index) - barWidth / 2, plotBottom - height),
+                    Size(barWidth, height),
+                    CornerRadius(2.dp.toPx()),
+                    alpha = 0.75f
                 )
-                if (index == wettest) {
-                    val amount = CoverForecast.amount(hour.precipMm, hour.snowCm, isEn)
-                    if (amount.isNotEmpty()) label(amount, x(index), barBottom - height - textRow, Rain, bold = true)
-                }
             }
         }
+
+        val minTemp = hours.minOf { it.temp }
+        val tempRange = (hours.maxOf { it.temp } - minTemp).coerceAtLeast(4)
+        val lineTop = plotTop + textRow + 5.dp.toPx()
+        val lineBottom = plotBottom - 10.dp.toPx()
+        fun y(temp: Int) = lineBottom - (temp - minTemp).toFloat() / tempRange * (lineBottom - lineTop)
 
         val line = Path()
         hours.forEachIndexed { index, hour ->
             if (index == 0) line.moveTo(x(index), y(hour.temp)) else line.lineTo(x(index), y(hour.temp))
         }
-        drawPath(line, Sun, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(line, Sun, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
         for (index in hours.indices step 3) {
             val hour = hours[index]
