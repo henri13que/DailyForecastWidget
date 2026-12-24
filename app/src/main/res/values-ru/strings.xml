@@ -14,4 +14,5 @@
     <string name="widget_compact_description">Текущая погода и мини-график на 6 часов для главного экрана и экрана блокировки.</string>
     <string name="widget_expanded_label">Прогноз погоды 4×3 (Воздух и Ветер)</string>
     <string name="widget_expanded_description">Подробный график прогноза, качество воздуха AQI, пыльца и роза ветров.</string>
+    <string name="cover_label">Погода: внешний экран</string>
 </resources>

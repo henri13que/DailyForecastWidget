@@ -1,0 +1,77 @@
+package com.example.wuwidget.cover
+
+import com.example.wuwidget.data.HourForecastItem
+import java.util.Locale
+
+internal enum class Sky { CLEAR, PARTLY_CLOUDY, CLOUDY, FOG, WIND, RAIN, SNOW, THUNDER }
+
+/** Text and chart values for the cover screen, kept free of Android types so they can be unit tested. */
+internal object CoverForecast {
+    private const val WET_THRESHOLD = 0.1
+
+    /** Open-Meteo: 7 cm of snow is about 10 mm of water. */
+    private const val SNOW_CM_PER_WATER_MM = 0.7
+
+    /** Keeps drizzle from filling the whole chart. */
+    private const val MIN_CHART_SCALE_MM = 2.0
+
+    fun sky(iconCode: Int): Sky = when (iconCode) {
+        in 1..4, 37, 38, 47 -> Sky.THUNDER
+        in 13..16, 25, in 41..43, 46 -> Sky.SNOW
+        in 5..12, 17, 18, 35, 39, 40, 45 -> Sky.RAIN
+        in 19..22 -> Sky.FOG
+        23, 24 -> Sky.WIND
+        in 27..30, 34 -> Sky.PARTLY_CLOUDY
+        in 31..33, 36 -> Sky.CLEAR
+        else -> Sky.CLOUDY
+    }
+
+    fun skyLabel(iconCode: Int, isEn: Boolean): String = when (sky(iconCode)) {
+        Sky.CLEAR -> if (isEn) "Clear" else "Ясно"
+        Sky.PARTLY_CLOUDY -> if (isEn) "Partly cloudy" else "Переменная облачность"
+        Sky.CLOUDY -> if (isEn) "Cloudy" else "Пасмурно"
+        Sky.FOG -> if (isEn) "Fog" else "Туман"
+        Sky.WIND -> if (isEn) "Windy" else "Ветрено"
+        Sky.RAIN -> if (isEn) "Rain" else "Дождь"
+        Sky.SNOW -> if (isEn) "Snow" else "Снег"
+        Sky.THUNDER -> if (isEn) "Thunderstorm" else "Гроза"
+    }
+
+    fun waterMm(hour: HourForecastItem): Double = hour.precipMm + hour.snowCm / SNOW_CM_PER_WATER_MM
+
+    fun chartScaleMm(hours: List<HourForecastItem>): Double =
+        maxOf(MIN_CHART_SCALE_MM, hours.maxOfOrNull(::waterMm) ?: 0.0)
+
+    /** When precipitation starts, or when it stops if the first forecast hour is already wet. */
+    fun precipitationSummary(hours: List<HourForecastItem>, isEn: Boolean): String {
+        if (hours.isEmpty()) return ""
+        val first = hours.indexOfFirst(::isWet)
+        if (first < 0) {
+            val chance = hours.maxOf { it.precipChance }
+            return if (isEn) "No precipitation, chance up to $chance%" else "Без осадков, вероятность до $chance%"
+        }
+        val snow = hours[first].snowCm >= WET_THRESHOLD
+        val kind = if (snow) (if (isEn) "Snow" else "Снег") else (if (isEn) "Rain" else "Дождь")
+        if (first > 0) {
+            val from = hours[first].timeLabel
+            return if (isEn) "$kind from $from" else "$kind с $from"
+        }
+        val end = hours.firstOrNull { !isWet(it) }?.timeLabel
+        return when {
+            end == null -> if (isEn) "$kind all day" else "$kind все сутки"
+            isEn -> "$kind until $end"
+            else -> "$kind до $end"
+        }
+    }
+
+    /** For example "4,2 мм + 3,0 см"; blank when the amount rounds to nothing. */
+    fun amount(rainMm: Double, snowCm: Double, isEn: Boolean): String {
+        val locale = if (isEn) Locale.US else Locale.forLanguageTag("ru")
+        return listOfNotNull(
+            rainMm.takeIf { it >= WET_THRESHOLD }?.let { String.format(locale, "%.1f", it) + if (isEn) " mm" else " мм" },
+            snowCm.takeIf { it >= WET_THRESHOLD }?.let { String.format(locale, "%.1f", it) + if (isEn) " cm" else " см" }
+        ).joinToString(" + ")
+    }
+
+    private fun isWet(hour: HourForecastItem) = hour.precipMm >= WET_THRESHOLD || hour.snowCm >= WET_THRESHOLD
+}

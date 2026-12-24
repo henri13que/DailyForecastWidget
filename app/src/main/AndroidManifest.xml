@@ -33,6 +33,20 @@
             </intent-filter>
         </activity>
 
+        <!-- Separate launcher entry, so it can be opened directly on a flip phone's outer display. -->
+        <activity
+            android:name=".cover.WeatherCoverActivity"
+            android:exported="true"
+            android:label="@string/cover_label"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity=".cover">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".v2.WeatherNotificationActionReceiver"
             android:exported="false" />
