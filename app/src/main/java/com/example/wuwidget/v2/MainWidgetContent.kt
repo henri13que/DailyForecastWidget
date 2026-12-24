@@ -43,13 +43,13 @@ import androidx.glance.unit.ColorProvider
 import com.example.wuwidget.EXTRA_WIDGET_REQUEST_GPS
 import com.example.wuwidget.MainActivity
 import com.example.wuwidget.R
+import com.example.wuwidget.cover.WeatherCoverActivity
 import com.example.wuwidget.data.ForecastSummary
 import com.example.wuwidget.data.Sky
 import com.example.wuwidget.data.WeatherTimeUtils
 import com.example.wuwidget.data.icon
 import com.example.wuwidget.widget.OverlayChartColors
 import com.example.wuwidget.widget.OverlayChartRenderer
-import kotlin.math.roundToInt
 import androidx.glance.appwidget.action.actionStartActivity as actionStartIntentActivity
 
 internal object MainWidgetLayout {
@@ -59,10 +59,10 @@ internal object MainWidgetLayout {
     val TALL = 220.dp
 
     /** From this height there is room for both the chart and precipitation in the columns. */
-    val MEDIUM = 160.dp
+    val MEDIUM = 170.dp
 
     /** Below this height the chart would be a thin strip, so it is hidden. */
-    val CHART = 136.dp
+    val CHART = 150.dp
 
     /** Enough for precipitation in the columns when there is no chart. */
     val SHORT = 126.dp
@@ -70,30 +70,59 @@ internal object MainWidgetLayout {
     fun showsPrecipitation(height: Dp): Boolean = height >= MEDIUM || (height >= SHORT && height < CHART)
     val WIDE = 340.dp
 
-    val sizes: Set<DpSize> = buildSet {
-        for (width in listOf(220.dp, WIDE)) {
-            for (height in listOf(110.dp, SHORT, CHART, MEDIUM, TALL)) add(DpSize(width, height))
-        }
-    }
-
     /** Hours whose place in the chart is right under the middle of each column. */
     fun columnIndices(hours: Int): List<Int> {
         val columns = minOf(HOUR_COLUMNS, hours)
         return List(columns) { ((it + 0.5f) * hours / columns).toInt() }
     }
 
-    fun renderChart(context: Context, state: DailyWidgetStateV2, maxBytes: Int = 480 * 1024): Bitmap? {
+    /** Precipitation amounts under the chart, one per column; blank for dry columns. */
+    fun amounts(state: DailyWidgetStateV2, withMarkers: Boolean): List<String> {
+        val isEn = state.appLanguage == "en"
+        fun text(rainMm: Double, snowCm: Double, thunder: Boolean): String {
+            val amount = ForecastSummary.mainAmount(rainMm, snowCm, isEn)
+            return if (amount.isEmpty() || !withMarkers) amount else ForecastSummary.marker(rainMm, snowCm, thunder) + amount
+        }
+        fun isThunder(iconCode: Int) = ForecastSummary.sky(iconCode) == Sky.THUNDER
+        if (state.viewMode == ForecastViewModeV2.FIVE_DAY) {
+            return state.days.map {
+                text(it.precipMm, it.snowCm, isThunder(it.dayIconCode) || isThunder(it.nightIconCode))
+            }
+        }
+        val hours = state.hourlyItems
+        val columns = minOf(HOUR_COLUMNS, hours.size)
+        return List(columns) { column ->
+            val part = hours.subList(column * hours.size / columns, (column + 1) * hours.size / columns)
+            text(part.sumOf { it.precipMm }, part.sumOf { it.snowCm }, part.any { isThunder(it.iconCode) })
+        }
+    }
+
+    /** Space left for the chart, so that its text is drawn at the size it is shown. */
+    fun chartSize(size: DpSize, state: DailyWidgetStateV2): DpSize {
+        var used = 79.dp // paddings, header, day or hour, icon and temperature
+        if (size.height >= TALL) used += if (state.currentTemperature != null) 62.dp else 12.dp // current weather and wind
+        if (showsPrecipitation(size.height)) used += 13.dp
+        if (state.alertMessage.isNotEmpty()) used += 18.dp
+        if (amounts(state, withMarkers = false).any { it.isNotEmpty() }) used += 14.dp
+        return DpSize(size.width - 16.dp, maxOf(size.height - used - 32.dp, 20.dp))
+    }
+
+    fun renderChart(context: Context, state: DailyWidgetStateV2, size: DpSize, maxBytes: Int = 480 * 1024): Bitmap? {
+        if (size.height < CHART) return null
+        val chart = chartSize(size, state)
         val density = context.resources.displayMetrics.density
         val hourly = state.viewMode == ForecastViewModeV2.HOURLY
         val colors = if (WidgetThemeSupport.isLightChartBackground(context, state.theme)) {
             OverlayChartColors(
                 temperature = 0xFFD97706.toInt(), rain = 0xFF0284C7.toInt(), snow = 0xFF64748B.toInt(),
-                night = 0x14334155, divider = 0x33334155
+                night = 0x14334155, divider = 0x33334155,
+                isLight = true
             )
         } else {
             OverlayChartColors(
                 temperature = 0xFFFFB057.toInt(), rain = 0xFF7FE3FF.toInt(), snow = Color.White.toArgb(),
-                night = 0x30000A24, divider = 0x33FFFFFF
+                night = 0x30000A24, divider = 0x33FFFFFF,
+                isLight = false
             )
         }
         return OverlayChartRenderer.render(
@@ -104,9 +133,11 @@ internal object MainWidgetLayout {
             },
             dividers = if (hourly) 0 else state.days.size,
             colors = colors,
-            widthPx = (330 * density).roundToInt(),
-            heightPx = (90 * density).roundToInt(),
-            maxBitmapBytes = maxBytes
+            widthDp = chart.width.value,
+            heightDp = chart.height.value,
+            density = density,
+            maxBitmapBytes = maxBytes,
+            formatTemperature = { state.formatTemp(it).removeSuffix("F") }
         )
     }
 }
@@ -151,7 +182,7 @@ internal fun MainWidgetContent(
         val timezone = state.locationTimezone.ifBlank { state.activeCity.timezone }
         val isNight = WeatherTimeUtils.isNightNow(state.sunriseTime, state.sunsetTime, timezone)
         val tall = size.height >= MainWidgetLayout.TALL
-        val openApp = actionStartActivity<MainActivity>().takeIf { interactive }
+        val openApp = actionStartActivity<WeatherCoverActivity>().takeIf { interactive }
 
         val background = if (state.theme == WidgetTheme.DARK) {
             val drawable = when {
@@ -181,13 +212,14 @@ internal fun MainWidgetContent(
                         .padding(vertical = 4.dp).onClick(openApp)
                 ) {
                     ForecastColumns(state, colors, isEn, size)
-                    if (chart != null && size.height >= MainWidgetLayout.CHART) {
+                    if (chart != null) {
                         Image(
                             provider = ImageProvider(chart),
                             contentDescription = ForecastSummary.precipitationSummary(state.hourlyItems, isEn),
                             contentScale = ContentScale.FillBounds,
                             modifier = GlanceModifier.fillMaxWidth().defaultWeight().padding(top = 3.dp)
                         )
+                        AmountsRow(state, colors, size)
                     }
                 }
             }
@@ -217,8 +249,9 @@ private fun Header(
                 SkyImage(iconCode, isNight, 24.dp)
                 Label(
                     state.formatTemp(state.currentTemperature).removeSuffix("F"), palette.primaryText, 20.sp, FontWeight.Bold,
-                    GlanceModifier.padding(horizontal = 4.dp)
+                    GlanceModifier.padding(start = 4.dp)
                 )
+                HighLow(state, palette, 9.sp)
             }
         }
         // With several cities a tap on the name switches to the next one.
@@ -284,7 +317,8 @@ private fun CurrentWeather(
     ).joinToString(" · ")
     Row(GlanceModifier.fillMaxWidth().onClick(openApp), verticalAlignment = Alignment.CenterVertically) {
         Label(state.formatTemp(state.currentTemperature), palette.primaryText, 36.sp, FontWeight.Bold)
-        Column(GlanceModifier.defaultWeight().padding(horizontal = 10.dp)) {
+        HighLow(state, palette, 12.sp)
+        Column(GlanceModifier.defaultWeight().padding(horizontal = 6.dp)) {
             Label(ForecastSummary.skyLabel(iconCode, isEn) + feelsLike, palette.primaryText, 13.sp, FontWeight.Medium)
             if (details.isNotEmpty()) Label(details, palette.secondaryText, 11.sp)
             if (state.sunriseTime.isNotBlank() && state.sunsetTime.isNotBlank()) {
@@ -295,6 +329,30 @@ private fun CurrentWeather(
             }
         }
         SkyImage(iconCode, isNight, 44.dp)
+    }
+}
+
+/** Today's high over the low, right beside the current temperature. */
+@Composable
+private fun HighLow(state: DailyWidgetStateV2, palette: WidgetColorPalette, size: TextUnit) {
+    val today = state.days.firstOrNull() ?: return
+    Column(GlanceModifier.padding(start = 4.dp, end = 6.dp)) {
+        Label(state.formatTemp(today.tempMax).removeSuffix("F"), palette.primaryText, size, FontWeight.Medium)
+        Label(state.formatTemp(today.tempMin).removeSuffix("F"), palette.secondaryText, size)
+    }
+}
+
+/** Precipitation amounts, each under its own column of the forecast. */
+@Composable
+private fun AmountsRow(state: DailyWidgetStateV2, colors: MainWidgetColors, size: DpSize) {
+    val amounts = MainWidgetLayout.amounts(state, withMarkers = size.width >= MainWidgetLayout.WIDE)
+    if (amounts.all { it.isEmpty() }) return
+    Row(GlanceModifier.fillMaxWidth()) {
+        amounts.forEach { amount ->
+            Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Label(amount, colors.precipitation, 9.sp, FontWeight.Bold)
+            }
+        }
     }
 }
 
@@ -321,8 +379,10 @@ private fun ForecastColumns(state: DailyWidgetStateV2, colors: MainWidgetColors,
                 ForecastColumn(
                     GlanceModifier.defaultWeight(), colors, size, label, day.dayIconCode, night = false,
                     temperature = "$high $low",
+                    // With the chart visible, amounts are written under it and the column shows the chance.
                     precipitation = ForecastSummary.mainAmount(day.precipMm, day.snowCm, isEn)
-                        .ifEmpty { if (day.precipChance >= 0) "${day.precipChance}%" else "–" },
+                        .takeIf { it.isNotEmpty() && size.height < MainWidgetLayout.CHART }
+                        ?: if (day.precipChance >= 0) "${day.precipChance}%" else "–",
                     wind = "${WidgetSharedComponents.windArrow(day.windDirDeg)} ${state.formatWind(day.windSpeed, isEn)}"
                 )
             }

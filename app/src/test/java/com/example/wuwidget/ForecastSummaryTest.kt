@@ -2,6 +2,8 @@ package com.example.wuwidget
 
 import com.example.wuwidget.data.ForecastSummary
 import com.example.wuwidget.data.HourForecastItem
+import com.example.wuwidget.v2.DailyWidgetStateV2
+import com.example.wuwidget.v2.ForecastViewModeV2
 import com.example.wuwidget.v2.MainWidgetLayout
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -29,6 +31,7 @@ class ForecastSummaryTest {
         assertEquals("Без осадков, вероятность до 15%", ForecastSummary.precipitationSummary(listOf(hour("08:00", chance = 15)), false))
         assertEquals("Дождь все сутки", ForecastSummary.precipitationSummary(listOf(hour("08:00", rain = 1.0)), false))
         assertEquals("", ForecastSummary.precipitationSummary(emptyList(), false))
+        assertEquals("Без осадков", ForecastSummary.precipitationSummary(listOf(hour("08:00")), false))
     }
 
     @Test
@@ -48,6 +51,33 @@ class ForecastSummaryTest {
     fun mainAmountKeepsTheLargerPart() {
         assertEquals("4.2 cm", ForecastSummary.mainAmount(0.5, 4.2, isEn = true))
         assertEquals("5.0 mm", ForecastSummary.mainAmount(5.0, 0.7, isEn = true))
+        assertEquals("12 mm", ForecastSummary.mainAmount(12.2, 0.0, isEn = true))
+    }
+
+    @Test
+    fun widgetAmountsSumTheHoursOfEachColumn() {
+        val hours = List(24) { hour("%02d:00".format(it), rain = if (it in 4..7) 1.0 else 0.0) }
+        val state = DailyWidgetStateV2(hourlyItems = hours, viewMode = ForecastViewModeV2.HOURLY)
+        assertEquals(listOf("", "💧💧4,0 мм", "", "", "", ""), MainWidgetLayout.amounts(state, withMarkers = true))
+    }
+
+    @Test
+    fun markerGrowsWithAmount() {
+        assertEquals("💧", ForecastSummary.marker(1.0, 0.0, isThunder = false))
+        assertEquals("💧💧💧⚡", ForecastSummary.marker(12.0, 0.0, isThunder = true))
+        assertEquals("❄❄", ForecastSummary.marker(0.5, 4.2, isThunder = false))
+    }
+
+    @Test
+    fun extremesAreFoundForEachDay() {
+        val temperatures = listOf(4, 9, 14, 7, 3, 12, 6, 8)
+        assertEquals(listOf(2 to true, 4 to false), ForecastSummary.extremes(temperatures))
+        assertEquals(
+            listOf(2 to true, 0 to false, 5 to true, 4 to false),
+            ForecastSummary.extremes(temperatures) { it / 4 }
+        )
+        assertEquals(listOf(0 to true), ForecastSummary.extremes(listOf(5, 5, 5)))
+        assertEquals(emptyList<Pair<Int, Boolean>>(), ForecastSummary.extremes(emptyList()))
     }
 
     @Test

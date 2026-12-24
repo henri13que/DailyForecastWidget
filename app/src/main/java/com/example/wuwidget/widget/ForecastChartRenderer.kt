@@ -1052,7 +1052,7 @@ object ForecastChartRenderer {
         return symbol.repeat(count) + if (isThunder) "⚡" else ""
     }
 
-    private fun temperatureLabelColor(temperature: Int, isLightBackground: Boolean = false): Int {
+    internal fun temperatureLabelColor(temperature: Int, isLightBackground: Boolean = false): Int {
         if (!isLightBackground) {
             return when {
                 temperature == 0 -> Color.WHITE

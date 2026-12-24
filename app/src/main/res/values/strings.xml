@@ -14,5 +14,4 @@
     <string name="widget_compact_description">Glanceable current weather and 6-hour mini forecast chart for home screen and lock screen.</string>
     <string name="widget_expanded_label">Weather Expanded (4×3 Air &amp; Wind)</string>
     <string name="widget_expanded_description">Full forecast chart with AQI breakdown, pollen risk, and wind rose compass.</string>
-    <string name="cover_label">Weather: outer display</string>
 </resources>

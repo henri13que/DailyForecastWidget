@@ -4,9 +4,9 @@ package com.example.wuwidget.v2
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
-import android.graphics.Bitmap
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.glance.GlanceId
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
@@ -19,7 +19,8 @@ import androidx.work.ExistingPeriodicWorkPolicy
 
 class WuGlanceWidget : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Responsive(MainWidgetLayout.sizes)
+    // The chart has text, so it is drawn for the real size instead of being stretched to it.
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initialState = WeatherStorageV2.readState(context)
@@ -27,14 +28,11 @@ class WuGlanceWidget : GlanceAppWidget() {
             WeatherSyncWorker.enqueueImmediate(context)
         }
 
-        // Android 17 RemoteViews bitmap hoisting: share a single Bitmap instance across
-        // all SizeMode.Responsive buckets so system_server deduplicates IPC bitmap memory.
-        var cachedKey: List<Any?>? = null
-        var cachedBitmap: Bitmap? = null
-
         provideContent {
             val state by WeatherStorageV2.observeState(context).collectAsState(initial = initialState)
-            val key = listOf(
+            val size = LocalSize.current
+            val chart = remember(
+                size,
                 state.activeCity.geocode,
                 state.updatedAt,
                 state.days,
@@ -42,25 +40,21 @@ class WuGlanceWidget : GlanceAppWidget() {
                 state.hourlyItems,
                 state.viewMode,
                 state.theme,
+                state.tempUnit,
+                state.appLanguage,
+                state.alertMessage,
                 WidgetThemeSupport.isSystemDarkMode(context)
-            )
-            val chart = if (cachedKey == key) {
-                cachedBitmap
-            } else {
-                MainWidgetLayout.renderChart(context, state).also {
-                    cachedKey = key
-                    cachedBitmap = it
-                }
-            }
-            MainWidgetContent(context, state, chart, LocalSize.current, interactive = true)
+            ) { MainWidgetLayout.renderChart(context, state, size) }
+            MainWidgetContent(context, state, chart, size, interactive = true)
         }
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         val state = WidgetSharedComponents.previewStateOrSample(WeatherStorageV2.readState(context))
-        val chart = MainWidgetLayout.renderChart(context, state, maxBytes = 120 * 1024)
         provideContent {
-            MainWidgetContent(context, state, chart, LocalSize.current, interactive = false)
+            val size = LocalSize.current
+            val chart = remember(size) { MainWidgetLayout.renderChart(context, state, size, maxBytes = 120 * 1024) }
+            MainWidgetContent(context, state, chart, size, interactive = false)
         }
     }
 

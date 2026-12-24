@@ -1,13 +1,12 @@
 package com.example.wuwidget.cover
 
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -28,6 +27,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,6 +51,8 @@ import com.example.wuwidget.data.WeatherTimeUtils
 import com.example.wuwidget.data.icon
 import com.example.wuwidget.v2.CityItem
 import com.example.wuwidget.v2.DailyWidgetStateV2
+import com.example.wuwidget.widget.ForecastChartRenderer
+import kotlin.math.abs
 
 private val Primary = Color.White
 private val Secondary = Color(0xFFDCEBFA)
@@ -60,6 +65,19 @@ private val Panel = Color(0x33001433)
 
 /** Tallest bar as a share of the plot, so amounts stay below most of the temperature line. */
 private const val MAX_BAR_SHARE = 0.5f
+
+/** Chart panel height the layout is planned for, and the most it may take on a tall display. */
+private val CHART_HEIGHT = 150.dp
+private val MAX_PANEL_HEIGHT = 420.dp
+
+/** Displays wider than this get larger text. */
+private val BASE_WIDTH = 440.dp
+
+/** Size of the row of days at normal scale. */
+private val DAYS_WIDTH = 260.dp
+private val DAYS_HEIGHT = 90.dp
+private const val MIN_SCALE = 0.6f
+private const val MAX_SCALE = 1.4f
 
 @Composable
 internal fun CoverScreen(
@@ -78,33 +96,83 @@ internal fun CoverScreen(
         else -> listOf(Color(0xFF33475F), Color(0xFF4D6A86))
     }
 
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.linearGradient(background))
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) {
-        if (state == null) return@BoxWithConstraints
+    val strip = rememberCameraStrip()
+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(background))) {
+        if (state == null) return@Box
         val isEn = state.appLanguage == "en"
-        // Everything except the chart needs about 308 dp; smaller displays scroll.
-        val chartHeight = (maxHeight - 308.dp).coerceIn(140.dp, 280.dp)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Header(state, isEn, onSelectCity, onRefresh, onOpenSettings)
-            if (state.days.isEmpty()) {
-                EmptyForecast(state, isEn, onRefresh)
-            } else {
-                CurrentWeather(state, iconCode, sky, isNight, isEn)
-                HourlyPanel(state, isEn, chartHeight)
-                DaysRow(state, isEn)
+        val hasForecast = state.days.isNotEmpty()
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            // Nothing scrolls: the chart takes the space that is left, and on small displays everything shrinks.
+            val fontScale = LocalDensity.current.fontScale
+            val fixedHeight = 125.dp + (if (strip == null) 185.dp else 115.dp) * fontScale
+            Scaled(coverScale(maxWidth, maxHeight, fixedHeight + CHART_HEIGHT)) {
+                Column(
+                    Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Header(state, isEn, onSelectCity, onRefresh, onOpenSettings)
+                    if (hasForecast) {
+                        CurrentWeather(state, iconCode, sky, isNight, isEn)
+                        HourlyPanel(state, isEn, Modifier.weight(1f, fill = false).heightIn(max = MAX_PANEL_HEIGHT))
+                        if (strip == null) DaysRow(state, isEn)
+                    } else {
+                        EmptyForecast(state, isEn, onRefresh)
+                    }
+                }
+            }
+        }
+        if (strip != null && hasForecast) {
+            BoxWithConstraints(
+                Modifier
+                    .align(if (strip.atEnd) Alignment.BottomEnd else Alignment.BottomStart)
+                    .size(strip.width, strip.height)
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
+                contentAlignment = Alignment.Center
+            ) {
+                Scaled(minOf(maxWidth / DAYS_WIDTH, maxHeight / DAYS_HEIGHT).coerceIn(MIN_SCALE, MAX_SCALE)) {
+                    DaysRow(state, isEn)
+                }
             }
         }
     }
+}
+
+/** Free part of the bottom of the display, beside the cameras, when the app runs full screen on an outer display. */
+private data class CameraStrip(val width: Dp, val height: Dp, val atEnd: Boolean)
+
+@Composable
+private fun rememberCameraStrip(): CameraStrip? {
+    val density = LocalDensity.current
+    val view = LocalView.current
+    // Read as state, so the strip is found again when the app moves between displays.
+    val cutoutBottom = WindowInsets.displayCutout.getBottom(density)
+    val window = LocalWindowInfo.current.containerSize
+    return remember(cutoutBottom, window, density) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || cutoutBottom == 0) return@remember null
+        val cameras = view.rootWindowInsets?.displayCutout?.boundingRectBottom ?: return@remember null
+        if (cameras.isEmpty) return@remember null
+        val left = cameras.left
+        val right = window.width - cameras.right
+        with(density) {
+            CameraStrip(maxOf(left, right).toDp(), cutoutBottom.toDp(), atEnd = right > left)
+                .takeIf { it.width >= DAYS_WIDTH * MIN_SCALE && it.height >= DAYS_HEIGHT * MIN_SCALE }
+        }
+    }
+}
+
+/** Scale at which [needed] fits the height; larger displays get larger text up to [MAX_SCALE]. */
+private fun coverScale(width: Dp, height: Dp, needed: Dp): Float {
+    val byHeight = height / needed
+    return if (byHeight < 1f) byHeight.coerceAtLeast(MIN_SCALE) else minOf(byHeight, width / BASE_WIDTH).coerceIn(1f, MAX_SCALE)
+}
+
+@Composable
+private fun Scaled(scale: Float, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density * scale, density.fontScale),
+        content = content
+    )
 }
 
 @Composable
@@ -208,13 +276,13 @@ private fun CurrentWeather(
             lineHeight = 54.sp,
             fontWeight = FontWeight.SemiBold
         )
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        Box(Modifier.padding(horizontal = 10.dp).size(1.5.dp, 40.dp).background(Primary))
+        Column {
+            Text(state.formatTemp(today.tempMax), color = Primary, fontSize = 15.sp, lineHeight = 20.sp)
+            Text(state.formatTemp(today.tempMin), color = Secondary, fontSize = 15.sp, lineHeight = 20.sp)
+        }
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
             Text(ForecastSummary.skyLabel(iconCode, isEn), color = Primary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(
-                "↑${state.formatTemp(today.tempMax)}  ↓${state.formatTemp(today.tempMin)}",
-                color = Secondary,
-                fontSize = 14.sp
-            )
             val status = when {
                 state.lastError.isNotBlank() -> state.lastError
                 isEn -> "Updated ${state.updatedAt}"
@@ -227,12 +295,12 @@ private fun CurrentWeather(
 }
 
 @Composable
-private fun HourlyPanel(state: DailyWidgetStateV2, isEn: Boolean, chartHeight: Dp) {
+private fun HourlyPanel(state: DailyWidgetStateV2, isEn: Boolean, modifier: Modifier) {
     val hours = state.hourlyItems
     val summary = ForecastSummary.precipitationSummary(hours, isEn)
     val total = ForecastSummary.amount(hours.sumOf { it.precipMm }, hours.sumOf { it.snowCm }, isEn)
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(10.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row {
@@ -245,7 +313,7 @@ private fun HourlyPanel(state: DailyWidgetStateV2, isEn: Boolean, chartHeight: D
             state,
             hours,
             isEn,
-            Modifier.fillMaxWidth().height(chartHeight).semantics { contentDescription = "$summary. $total" }
+            Modifier.fillMaxWidth().weight(1f).semantics { contentDescription = "$summary. $total" }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             state.currentHumidity?.let { Metric(if (isEn) "Humidity" else "Влажность", "$it%") }
@@ -306,7 +374,9 @@ private fun HourlyChart(
         val chanceTop = hourTop - textRow
         // As in the widgets, temperature and precipitation share one plot and may cross.
         val plotTop = iconSize + 4.dp.toPx()
-        val plotBottom = chanceTop - 3.dp.toPx()
+        val amountTop = chanceTop - textRow
+        val hasPrecipitation = hours.any { ForecastSummary.waterMm(it) > 0.0 }
+        val plotBottom = (if (hasPrecipitation) amountTop else chanceTop) - 3.dp.toPx()
         val plotHeight = plotBottom - plotTop
 
         hours.forEachIndexed { index, hour ->
@@ -363,13 +433,27 @@ private fun HourlyChart(
         }
         drawPath(line, Sun, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
+        // The day's extremes always have a label, coloured by temperature like in the widgets.
+        val extremes = setOf(hours.indices.maxBy { hours[it].temp }, hours.indices.minBy { hours[it].temp })
+        fun temperatureLabel(index: Int, color: Color) {
+            val temp = hours[index].temp
+            drawCircle(Sun, 3.dp.toPx(), Offset(x(index), y(temp)))
+            label(state.formatTemp(temp), x(index), y(temp) - textRow - 4.dp.toPx(), color, bold = true)
+        }
+        extremes.forEach { temperatureLabel(it, Color(ForecastChartRenderer.temperatureLabelColor(hours[it].temp))) }
+
         for (index in hours.indices step 3) {
             val hour = hours[index]
             translate((x(index) - iconSize / 2).coerceAtLeast(0f), 0f) {
                 with(icons.getValue(index)) { draw(Size(iconSize, iconSize)) }
             }
-            drawCircle(Sun, 3.dp.toPx(), Offset(x(index), y(hour.temp)))
-            label(state.formatTemp(hour.temp), x(index), y(hour.temp) - textRow - 4.dp.toPx(), Primary, bold = true)
+            if (extremes.none { abs(it - index) < 2 }) temperatureLabel(index, Primary)
+            // Amount for the three hours starting here, centred under their bars.
+            val part = hours.subList(index, minOf(index + 3, hours.size))
+            val amount = ForecastSummary.mainAmount(part.sumOf { it.precipMm }, part.sumOf { it.snowCm }, isEn)
+            if (amount.isNotEmpty()) {
+                label(amount, (x(index) + x(index + part.lastIndex)) / 2, amountTop, Primary, bold = true)
+            }
             label("${hour.precipChance}%", x(index), chanceTop, Rain)
             label(hour.timeLabel, x(index), hourTop, Secondary)
         }
@@ -395,7 +479,7 @@ private fun DayCell(state: DailyWidgetStateV2, day: DayForecastItem, isEn: Boole
             lineHeight = 16.sp,
             maxLines = 1
         )
-        val amount = ForecastSummary.amount(day.precipMm, day.snowCm, isEn)
+        val amount = ForecastSummary.mainAmount(day.precipMm, day.snowCm, isEn)
         Text(
             amount.ifEmpty { if (day.precipChance >= 0) "${day.precipChance}%" else "–" },
             color = Rain,

@@ -1,6 +1,7 @@
 package com.example.wuwidget.data
 
 import java.util.Locale
+import kotlin.math.roundToInt
 
 internal enum class Sky { CLEAR, PARTLY_CLOUDY, CLOUDY, FOG, WIND, RAIN, SNOW, THUNDER }
 
@@ -49,6 +50,7 @@ internal object ForecastSummary {
         val first = hours.indexOfFirst(::isWet)
         if (first < 0) {
             val chance = hours.maxOf { it.precipChance }
+            if (chance == 0) return if (isEn) "No precipitation" else "Без осадков"
             return if (isEn) "No precipitation, chance up to $chance%" else "Без осадков, вероятность до $chance%"
         }
         val snow = hours[first].snowCm >= WET_THRESHOLD
@@ -74,9 +76,36 @@ internal object ForecastSummary {
         ).joinToString(" + ")
     }
 
-    /** Only the larger of rain and snow, for narrow columns. */
-    fun mainAmount(rainMm: Double, snowCm: Double, isEn: Boolean): String =
-        if (waterMm(0.0, snowCm) > rainMm) amount(0.0, snowCm, isEn) else amount(rainMm, 0.0, isEn)
+    /** Only the larger of rain and snow, for narrow columns; from 10 up without decimals. */
+    fun mainAmount(rainMm: Double, snowCm: Double, isEn: Boolean): String {
+        val snow = waterMm(0.0, snowCm) > rainMm
+        val value = if (snow) snowCm else rainMm
+        if (value < 10.0) return if (snow) amount(0.0, snowCm, isEn) else amount(rainMm, 0.0, isEn)
+        val unit = if (snow) (if (isEn) "cm" else "см") else (if (isEn) "mm" else "мм")
+        return "${value.roundToInt()} $unit"
+    }
+
+    /** One to three drops or snowflakes by amount, plus lightning; the same scale as the other widgets. */
+    fun marker(rainMm: Double, snowCm: Double, isThunder: Boolean): String {
+        val snow = waterMm(0.0, snowCm) > rainMm
+        val count = when {
+            if (snow) snowCm > 5.0 else rainMm > 10.0 -> 3
+            if (snow) snowCm > 2.0 else rainMm > 3.0 -> 2
+            else -> 1
+        }
+        return (if (snow) "❄" else "💧").repeat(count) + if (isThunder) "⚡" else ""
+    }
+
+    /**
+     * Index of the highest and the lowest temperature in every group (a day, or the whole period), as index to "is high".
+     * A flat group has only a high.
+     */
+    fun extremes(temperatures: List<Int>, group: (Int) -> Int = { 0 }): List<Pair<Int, Boolean>> =
+        temperatures.indices.groupBy(group).values.flatMap { indices ->
+            val high = indices.maxBy { temperatures[it] }
+            val low = indices.minBy { temperatures[it] }
+            if (temperatures[high] == temperatures[low]) listOf(high to true) else listOf(high to true, low to false)
+        }
 
     private fun isWet(hour: HourForecastItem) = hour.precipMm >= WET_THRESHOLD || hour.snowCm >= WET_THRESHOLD
 }

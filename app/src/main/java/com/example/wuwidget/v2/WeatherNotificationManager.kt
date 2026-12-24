@@ -11,8 +11,8 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.example.wuwidget.MainActivity
 import com.example.wuwidget.R
+import com.example.wuwidget.cover.WeatherCoverActivity
 import com.example.wuwidget.data.WeatherTimeUtils
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -273,7 +273,7 @@ object WeatherNotificationManager {
     }
 
     private fun openAppPendingIntent(context: Context, requestCode: Int): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java).apply {
+        val intent = Intent(context, WeatherCoverActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         return PendingIntent.getActivity(

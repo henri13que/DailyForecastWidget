@@ -25,7 +25,6 @@
             android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
             <intent-filter>
@@ -33,14 +32,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Separate launcher entry, so it can be opened directly on a flip phone's outer display. -->
+        <!-- The app's main screen, also used on a flip phone's outer display. -->
         <activity
             android:name=".cover.WeatherCoverActivity"
             android:exported="true"
-            android:label="@string/cover_label"
-            android:launchMode="singleTask"
-            android:resizeableActivity="true"
-            android:taskAffinity=".cover">
+            android:launchMode="singleTop"
+            android:resizeableActivity="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
