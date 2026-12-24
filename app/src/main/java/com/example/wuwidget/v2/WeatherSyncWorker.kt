@@ -389,6 +389,7 @@ class WeatherSyncWorker(
                     chartPoints = chartPoints,
                     hourlyItems = hourlyItems,
                     alertMessage = severeAlert(state).ifBlank { minorAlert(state) },
+                    isAlertSevere = severeAlert(state).isNotBlank(),
                     europeanAqi = airQuality?.europeanAqi?.roundToInt(),
                     pm25 = airQuality?.pm25,
                     pm10 = airQuality?.pm10,

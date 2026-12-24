@@ -82,6 +82,8 @@ data class DailyWidgetStateV2(
     val isLoading: Boolean = false,
     val lastError: String = "",
     val alertMessage: String = "",
+    /** Dangerous weather, unlike the aurora, fog or high UV. */
+    val isAlertSevere: Boolean = false,
     val days: List<DayForecastItem> = emptyList(),
     val chartPoints: List<ForecastChartPoint> = emptyList(),
     val hourlyItems: List<HourForecastItem> = emptyList(),
@@ -108,14 +110,7 @@ data class DailyWidgetStateV2(
     val currentWindDirDeg: Int? = null,
     val currentWindGusts: Int? = null,
     val liveStatusEnabled: Boolean = true,
-    val liveStatusTempUnit: TempUnit? = null,
-    val liveStatusPressureUnit: PressureUnit? = null,
-    val liveStatusWindUnit: WindUnit? = null,
-    val liveStatusShowApparentTemp: Boolean = true,
-    val liveStatusShowPressure: Boolean = true,
-    val liveStatusShowHumidity: Boolean = true,
-    val liveStatusShowUv: Boolean = true,
-    val liveStatusShowWind: Boolean = true
+    val liveStatusTempUnit: TempUnit? = null
 ) {
     val activeCity: CityItem
         get() = cities.getOrNull(selectedCityIndex) ?: cities.firstOrNull() ?: CityItem("Санкт-Петербург", "59.93,30.31", "Europe/Moscow")
@@ -196,14 +191,7 @@ data class DailyWidgetStateV2(
             pressureUnit = pressureUnit,
             windUnit = windUnit,
             liveStatusEnabled = liveStatusEnabled,
-            liveStatusTempUnit = liveStatusTempUnit,
-            liveStatusPressureUnit = liveStatusPressureUnit,
-            liveStatusWindUnit = liveStatusWindUnit,
-            liveStatusShowApparentTemp = liveStatusShowApparentTemp,
-            liveStatusShowPressure = liveStatusShowPressure,
-            liveStatusShowHumidity = liveStatusShowHumidity,
-            liveStatusShowUv = liveStatusShowUv,
-            liveStatusShowWind = liveStatusShowWind
+            liveStatusTempUnit = liveStatusTempUnit
         )
     }
 
@@ -228,32 +216,13 @@ data class DailyWidgetStateV2(
 
     fun formatLiveStatusTemp(celsius: Int?, isEn: Boolean = false): String {
         if (celsius == null) return "--°"
-        val effectiveUnit = liveStatusTempUnit ?: tempUnit
-        val value = if (effectiveUnit == TempUnit.FAHRENHEIT) (celsius * 9.0 / 5.0 + 32.0).roundToInt() else celsius
-        val unitStr = if (effectiveUnit == TempUnit.FAHRENHEIT) "°F" else "°"
-        return "$value$unitStr"
+        return "${liveStatusDegrees(celsius)}${if (liveStatusUnit == TempUnit.FAHRENHEIT) "°F" else "°"}"
     }
 
-    fun formatLiveStatusPressure(pressureMb: Double?, isEn: Boolean = false): String {
-        if (pressureMb == null) return ""
-        val effectiveUnit = liveStatusPressureUnit ?: pressureUnit
-        return when (effectiveUnit) {
-            PressureUnit.MMHG -> "${(pressureMb * 0.750062).roundToInt()} ${if (isEn) "mmHg" else "мм рт. ст."}"
-            PressureUnit.MBAR -> "${pressureMb.roundToInt()} ${if (isEn) "mb" else "мб"}"
-            PressureUnit.HPA -> "${pressureMb.roundToInt()} ${if (isEn) "hPa" else "гПа"}"
-        }
-    }
+    fun liveStatusDegrees(celsius: Int): Int =
+        if (liveStatusUnit == TempUnit.FAHRENHEIT) (celsius * 9.0 / 5.0 + 32.0).roundToInt() else celsius
 
-    fun formatLiveStatusWind(speedKmh: Int?, isEn: Boolean = false): String {
-        if (speedKmh == null) return ""
-        val effectiveUnit = liveStatusWindUnit ?: windUnit
-        val locale = if (isEn) java.util.Locale.US else java.util.Locale.getDefault()
-        return when (effectiveUnit) {
-            WindUnit.MS -> String.format(locale, if (isEn) "%.1f m/s" else "%.1f м/с", speedKmh / 3.6)
-            WindUnit.KMH -> String.format(locale, if (isEn) "%d km/h" else "%d км/ч", speedKmh)
-            WindUnit.KNOTS -> String.format(locale, if (isEn) "%.1f kn" else "%.1f уз", speedKmh / 1.852)
-        }
-    }
+    private val liveStatusUnit: TempUnit get() = liveStatusTempUnit ?: tempUnit
 
     fun formatTemp(celsius: Int?, isEn: Boolean = false): String {
         if (celsius == null) return "--°"

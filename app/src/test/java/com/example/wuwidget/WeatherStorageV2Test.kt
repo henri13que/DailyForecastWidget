@@ -21,7 +21,7 @@ class WeatherStorageV2Test {
         cities = cities, selectedCityIndex = 1, locationName = "B",
         locationTimezone = cities[1].timezone, currentTemperature = 15,
         appLanguage = "en", tempUnit = TempUnit.FAHRENHEIT,
-        liveStatusShowUv = false, updateIntervalMinutes = 60
+        liveStatusEnabled = false, updateIntervalMinutes = 60
     )
 
     @Test
@@ -49,7 +49,7 @@ class WeatherStorageV2Test {
         assertEquals(null, updated.europeanAqi)
         assertEquals("", updated.alertMessage)
         assertFalse(updated.isLoading)
-        assertFalse(updated.liveStatusShowUv)
+        assertFalse(updated.liveStatusEnabled)
         assertEquals(60, updated.updateIntervalMinutes)
         assertEquals("en", updated.appLanguage)
         assertEquals(TempUnit.FAHRENHEIT, updated.tempUnit)

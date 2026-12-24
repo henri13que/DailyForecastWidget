@@ -466,46 +466,11 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 if (storedState.liveStatusEnabled) {
-                                    Text(text = if (isEn) "Displayed Indicators:" else "Отображаемые показатели:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilterChip(
-                                            selected = storedState.liveStatusShowApparentTemp,
-                                            onClick = {
-                                                updateDisplay { it.copy(liveStatusShowApparentTemp = !it.liveStatusShowApparentTemp) }
-                                            },
-                                            label = { Text(if (isEn) "Feels like" else "Ощущается") }
-                                        )
-                                        FilterChip(
-                                            selected = storedState.liveStatusShowPressure,
-                                            onClick = {
-                                                updateDisplay { it.copy(liveStatusShowPressure = !it.liveStatusShowPressure) }
-                                            },
-                                            label = { Text(if (isEn) "Pressure" else "Давление") }
-                                        )
-                                        FilterChip(
-                                            selected = storedState.liveStatusShowHumidity,
-                                            onClick = {
-                                                updateDisplay { it.copy(liveStatusShowHumidity = !it.liveStatusShowHumidity) }
-                                            },
-                                            label = { Text(if (isEn) "Humidity" else "Влажность") }
-                                        )
-                                    }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilterChip(
-                                            selected = storedState.liveStatusShowUv,
-                                            onClick = {
-                                                updateDisplay { it.copy(liveStatusShowUv = !it.liveStatusShowUv) }
-                                            },
-                                            label = { Text("UV") }
-                                        )
-                                        FilterChip(
-                                            selected = storedState.liveStatusShowWind,
-                                            onClick = {
-                                                updateDisplay { it.copy(liveStatusShowWind = !it.liveStatusShowWind) }
-                                            },
-                                            label = { Text(if (isEn) "Wind" else "Ветер") }
-                                        )
-                                    }
+                                    Text(
+                                        text = if (isEn) "Precipitation and temperature changes in the next 5 hours, plus warnings about dangerous weather."
+                                        else "Осадки и изменение температуры на ближайшие 5 часов, а также предупреждения об опасной погоде.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
 
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
                                         HorizontalDivider()

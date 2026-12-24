@@ -36,16 +36,30 @@ class NotificationRenderTest {
     @Test
     fun liveStatusIsPromotedAndDrawn() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
-        val rain = forecast(iconCode = 12, rainMm = 0.6)
-        draw("rain", rain)
-        // Rain begins later: the first dry hours are cut into the present.
-        draw("rain_later", forecast(iconCode = 30, rainMm = 0.6).let { it.copy(hourlyItems = it.hourlyItems.drop(4)) })
-        draw("sun", forecast(iconCode = 32, rainMm = 0.0))
-        draw("stale_storm", rain.copy(
-            updatedAtMillis = System.currentTimeMillis() - 30 * 3_600_000L,
-            alertMessage = "💨 Штормовой ветер до 20,0 м/с, с 18:00"
+        draw("1_calm", state(icon = 30))
+        draw("2_rain_later", state(icon = 30, rain = listOf(0.0, 0.0, 0.0, 0.6, 1.2, 0.4)))
+        draw("3_rain_now_colder", state(icon = 12, rain = listOf(5.0, 6.0, 2.0), step = -1.2))
+        draw("4_colder", state(icon = 32, step = -1.4))
+        draw("5_warmer", state(icon = 32, step = 1.0))
+        draw("6_snow", state(icon = 26, rain = listOf(0.0, 0.3, 0.4, 0.2), temperature = -3, isSnow = true))
+        draw("7_storm_stale", state(icon = 26, step = -1.0).copy(
+            updatedAtMillis = System.currentTimeMillis() - 3 * 3_600_000L,
+            alertMessage = "💨 Штормовой ветер до 20,0 м/с, с 18:00", isAlertSevere = true
         ))
-        draw("english", rain.copy(appLanguage = "en"))
+        draw("8_english", state(icon = 12, rain = listOf(0.3, 0.2), step = -1.2).copy(appLanguage = "en"))
+    }
+
+    /** Hourly [rain] from 13:00 on, and a temperature that changes by [step] degrees an hour. */
+    private fun state(
+        icon: Int, rain: List<Double> = emptyList(), temperature: Int = 14, step: Double = 0.0, isSnow: Boolean = false
+    ) = forecast(icon, 0.0).let { base ->
+        base.copy(currentTemperature = temperature, hourlyItems = base.hourlyItems.mapIndexed { i, hour ->
+            val amount = rain.getOrElse(i) { 0.0 }
+            hour.copy(
+                temp = (temperature + step * i.coerceAtMost(6)).roundToInt(), precipChance = if (amount > 0) 80 else 10,
+                precipMm = if (isSnow) 0.0 else amount, snowCm = if (isSnow) amount else 0.0
+            )
+        })
     }
 
     private fun draw(name: String, state: DailyWidgetStateV2) {

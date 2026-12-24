@@ -4,80 +4,93 @@ import com.example.wuwidget.data.DayForecastItem
 import com.example.wuwidget.data.HourForecastItem
 import com.example.wuwidget.v2.DailyWidgetStateV2
 import com.example.wuwidget.v2.LiveStatusContent
+import com.example.wuwidget.v2.TempUnit
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LiveStatusContentTest {
     private val now = 1_798_110_000_000L / 3_600_000L * 3_600_000L
 
-    private fun hours(rain: (Int) -> Double) = List(24) { i ->
-        val hour = (13 + i) % 24
-        HourForecastItem(
-            "%02d:00".format(hour), 10, 18, 220, if (rain(hour) > 0) 80 else 10, "", false,
-            if (rain(hour) > 0) 12 else 30, 60, precipMm = rain(hour), isNight = hour !in 8..18
-        )
-    }
-
-    private fun day(max: Int, min: Int, rain: Double) =
-        DayForecastItem("", max, min, 18, 220, 70, "", false, 12, 12, 60, precipMm = rain)
-
-    private val state = DailyWidgetStateV2(
-        locationName = "Подгорица", locationTimezone = "UTC", updatedAt = "13:00", updatedAtMillis = now, currentTemperature = 15,
-        currentApparentTemperature = 10, currentIconCode = 32, currentWindSpeed = 18, currentWindGusts = 36,
-        currentHumidity = 40, currentPressure = 1012.0, currentUvIndex = 2.0,
-        days = listOf(day(17, 8, 4.2), day(12, 6, 3.0)),
-        hourlyItems = hours { if (it in 18..20) 1.4 else 0.0 }
+    /** 24 hours from 13:00. */
+    private fun state(
+        rain: Map<Int, Double> = emptyMap(), snow: Map<Int, Double> = emptyMap(), chance: Int = 80, dryChance: Int = 10,
+        icon: Int = 12, temperature: (Int) -> Int = { 14 }
+    ) = DailyWidgetStateV2(
+        locationName = "Подгорица", locationTimezone = "UTC", updatedAt = "13:00", updatedAtMillis = now,
+        currentTemperature = temperature(0),
+        days = listOf(DayForecastItem("", 17, 8, 18, 220, 10, "", false, 30, 30, 60)),
+        hourlyItems = List(24) { i ->
+            val hour = (13 + i) % 24
+            val isWet = hour in rain || hour in snow
+            HourForecastItem(
+                "%02d:00".format(hour), temperature(i), 18, 220, if (isWet) chance else dryChance, "", false,
+                if (isWet) icon else 30, 60, precipMm = rain[hour] ?: 0.0, snowCm = snow[hour] ?: 0.0
+            )
+        }
     )
 
+    private fun text(state: DailyWidgetStateV2, atMillis: Long = now) = LiveStatusContent(state, atMillis).forecast
+
     @Test
-    fun rainComesWithTimeAmountAndChance() {
-        val content = LiveStatusContent(state, now)
-        assertEquals("15° Подгорица · ↑17° ↓8°", content.title)
-        assertEquals("Дождь с 18:00 до 21:00 · 4,2 мм · до 80%", content.precipitation)
-        assertEquals(24, content.bars.length)
-        assertEquals("14:00", content.rows.first().take(5))
-        assertEquals(4, content.rows.size)
-        assertEquals("17:00  🌧 10°  ·  2,8 мм  ·  80%", content.rows[1])
-        assertEquals("Завтра  🌧 6°…12°  ·  3,0 мм  ·  70%", content.tomorrow)
+    fun calmWeatherIsOneSentence() {
+        val content = LiveStatusContent(state(), now)
+        assertEquals("14° Подгорица", content.title)
+        assertEquals(listOf("До 19:00 без осадков и резкой смены температуры"), content.forecast)
         assertNull(content.staleLabel)
+        assertEquals("До 19:00 скорее без осадков, их вероятность 45%", text(state(dryChance = 45)).single())
     }
 
     @Test
-    fun dryDayHasNoBars() {
-        val content = LiveStatusContent(state.copy(hourlyItems = hours { 0.0 }), now)
-        assertEquals("Без осадков, вероятность до 10%", content.precipitation)
-        assertEquals("", content.bars)
+    fun rainHasTimeStrengthAndAmount() {
+        assertEquals("Дождь с 16:00 до 18:00, около 2 мм", text(state(mapOf(16 to 1.2, 17 to 1.0))).single())
+        assertEquals("Сильный дождь до 15:00, около 11 мм", text(state(mapOf(13 to 5.0, 14 to 6.0))).single())
+        assertEquals("Небольшой дождь с 14:00 до 15:00, меньше 1 мм, снова с 17:00", text(state(mapOf(14 to 0.3, 17 to 0.2))).single())
+        assertEquals("Возможен дождь с 16:00 до 17:00, около 1 мм", text(state(mapOf(16 to 1.0), chance = 40)).single())
+        assertEquals("Возможна гроза с 16:00 до 17:00, около 5 мм", text(state(mapOf(16 to 5.0), chance = 40, icon = 4)).single())
+        assertEquals("Дождь все сутки, около 24 мм", text(state((0..23).associateWith { 1.0 })).single())
     }
 
     @Test
-    fun hiddenIndicatorsAreLeftOut() {
-        val all = LiveStatusContent(state, now)
-        assertTrue(all.now.contains("ощущается 10°"))
-        assertTrue(all.details, all.details.startsWith("Ветер") && all.details.contains("порывы") && all.details.contains("40%"))
-        val none = LiveStatusContent(
-            state.copy(
-                liveStatusShowApparentTemp = false, liveStatusShowWind = false, liveStatusShowHumidity = false,
-                liveStatusShowPressure = false, liveStatusShowUv = false
-            ), now
+    fun snowIsInCentimetres() {
+        assertEquals("Снег с 14:00 до 16:00, около 3 см", text(state(snow = mapOf(14 to 1.0, 15 to 2.0))).single())
+        assertEquals("Дождь со снегом до 14:00, около 2 мм", text(state(mapOf(13 to 1.0), mapOf(13 to 0.7))).single())
+    }
+
+    @Test
+    fun rainAfterTheWindowIsNotMentioned() {
+        assertEquals("До 19:00 без осадков и резкой смены температуры", text(state(mapOf(19 to 3.0))).single())
+    }
+
+    @Test
+    fun onlyNoticeableTemperatureChangeIsReported() {
+        assertEquals(1, text(state { 14 - it.coerceAtMost(3) }).size)
+        assertEquals(listOf("К 17:00 похолодает на 4°, до 10°", "До 19:00 без осадков"), text(state { 14 - it.coerceAtMost(4) }))
+        assertEquals("К 18:00 потеплеет на 5°, до 3°", text(state { it - 2 }).first())
+        assertEquals("К 18:00 похолодает на 9°, до 48°F", text(state { 14 - it }.copy(tempUnit = TempUnit.FAHRENHEIT)).first())
+        assertEquals(
+            listOf("Дождь до 14:00, около 2 мм", "К 18:00 похолодает на 5°, до 9°"), text(state(mapOf(13 to 2.0)) { 14 - it })
         )
-        assertEquals("", none.details)
-        assertFalse(none.now.contains("ощущается"))
+        assertEquals(
+            listOf("Rain until 14:00, about 2 mm", "Colder by 5° by 18:00, 9°"),
+            text(state(mapOf(13 to 2.0)) { 14 - it }.copy(appLanguage = "en"))
+        )
     }
 
     @Test
     fun hoursThatAreOverAreDropped() {
-        val later = LiveStatusContent(state.copy(updateIntervalMinutes = 720), now + 6 * 3_600_000L)
-        assertEquals("Дождь до 21:00 · 2,8 мм · до 80%", later.precipitation)
-        assertEquals("19:00", later.barsFrom)
-        val old = LiveStatusContent(state, now + 40 * 3_600_000L)
+        val rain = state(mapOf(18 to 1.0, 19 to 1.0, 20 to 1.0))
+        assertEquals("Дождь до 21:00, около 2 мм", text(rain, now + 6 * 3_600_000L).single())
+        val old = LiveStatusContent(rain, now + 40 * 3_600_000L)
         assertNotNull(old.staleLabel)
-        assertEquals("", old.bars)
-        assertEquals("", old.precipitationLine)
-        assertEquals("", old.tomorrow)
-        assertEquals(emptyList<String>(), old.rows)
+        assertEquals(listOf("Нет прогноза на ближайшие часы"), old.forecast)
+    }
+
+    @Test
+    fun onlyDangerousWeatherIsShownAsAlert() {
+        val aurora = state().copy(alertMessage = "Сияние")
+        assertEquals("", LiveStatusContent(aurora, now).alert)
+        assertEquals("Сияние", LiveStatusContent(aurora.copy(isAlertSevere = true), now).alert)
     }
 }

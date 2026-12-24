@@ -194,7 +194,7 @@ object WeatherNotificationManager {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_LIVE_STATUS)
             .setSmallIcon(
-                when (content.statusSky) {
+                when (content.sky) {
                     Sky.RAIN -> R.drawable.ic_sky_rain
                     Sky.SNOW -> R.drawable.ic_sky_snow
                     Sky.THUNDER -> R.drawable.ic_sky_thunder
@@ -204,7 +204,7 @@ object WeatherNotificationManager {
             .setLargeIcon(skyTile(context, content))
             .setColor(ACCENT)
             .setContentTitle(content.title)
-            .setContentText(content.alert.ifBlank { content.precipitation }.ifBlank { content.now })
+            .setContentText(content.alert.ifBlank { content.forecast.first() })
             .setSubText(content.staleLabel)
             // Android 16 and newer only promote standard styles, so the design is made of text, see LiveStatusContent.
             .setStyle(NotificationCompat.BigTextStyle().bigText(liveStatusText(content)))
@@ -260,21 +260,9 @@ object WeatherNotificationManager {
     }
 
     private fun liveStatusText(content: LiveStatusContent): CharSequence = buildSpannedString {
-        fun line(text: String, vararg spans: Any) {
-            if (text.isEmpty()) return
-            if (isNotEmpty()) append("\n")
-            inSpans(*spans) { append(text) }
-        }
-        // Android removes colours from the text of a promoted notification, so only weight and emoji set lines apart.
-        line(content.alert, StyleSpan(Typeface.BOLD))
-        line(content.now)
-        line(content.precipitationLine, StyleSpan(Typeface.BOLD))
-        if (content.bars.isNotEmpty()) {
-            line("${content.barsFrom} ${content.bars} ${content.barsTo}")
-        }
-        content.rows.forEach { line(it) }
-        line(content.tomorrow, StyleSpan(Typeface.BOLD))
-        line(content.details)
+        // Android removes colours from the text of a promoted notification, so only weight sets the warning apart.
+        if (content.alert.isNotEmpty()) inSpans(StyleSpan(Typeface.BOLD)) { append(content.alert).append("\n") }
+        append(content.forecast.joinToString("\n"))
     }
 
     /** Coloured sky icon on a piece of the app's sky, so that the pale clouds are visible on a light shade too. */
@@ -284,7 +272,7 @@ object WeatherNotificationManager {
         val canvas = Canvas(bitmap)
         val (top, bottom) = when {
             content.isNight -> 0xFF0B1533.toInt() to 0xFF24407A.toInt()
-            content.statusSky == Sky.CLEAR || content.statusSky == Sky.PARTLY_CLOUDY -> 0xFF1B51A3.toInt() to 0xFF2277BD.toInt()
+            content.sky == Sky.CLEAR || content.sky == Sky.PARTLY_CLOUDY -> 0xFF1B51A3.toInt() to 0xFF2277BD.toInt()
             else -> 0xFF33475F.toInt() to 0xFF4D6A86.toInt()
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -292,7 +280,7 @@ object WeatherNotificationManager {
         }
         canvas.drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), size * 0.25f, size * 0.25f, paint)
         val inset = size / 6
-        ContextCompat.getDrawable(context, content.statusSky.icon(content.isNight))?.run {
+        ContextCompat.getDrawable(context, content.sky.icon(content.isNight))?.run {
             setBounds(inset, inset, size - inset, size - inset)
             draw(canvas)
         }
