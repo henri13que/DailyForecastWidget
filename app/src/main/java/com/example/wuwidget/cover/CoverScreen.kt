@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -46,11 +47,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.wuwidget.OPEN_METEO_URL
 import com.example.wuwidget.R
 import com.example.wuwidget.data.DayForecastItem
 import com.example.wuwidget.data.ForecastSummary
@@ -345,7 +348,18 @@ private fun CurrentWeather(
                 isEn -> "Updated ${state.updatedAt}"
                 else -> "Обновлено ${state.updatedAt}"
             }
-            Text(status, color = Secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                status, color = Secondary, fontSize = 12.sp, lineHeight = 15.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            // The licence of the data asks for this link beside the forecast.
+            val uriHandler = LocalUriHandler.current
+            Text(
+                if (isEn) "Data: Open-Meteo.com" else "Данные: Open-Meteo.com",
+                Modifier.clickable(role = Role.Button) { runCatching { uriHandler.openUri(OPEN_METEO_URL) } },
+                color = Secondary, fontSize = 12.sp, lineHeight = 15.sp,
+                textDecoration = TextDecoration.Underline, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
         }
         SkyIcon(sky, isNight, Modifier.size(60.dp))
     }

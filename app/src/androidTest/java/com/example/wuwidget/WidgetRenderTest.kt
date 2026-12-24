@@ -110,51 +110,51 @@ class WidgetRenderTest {
         File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("$name is blank", bitmap.getPixel(width / 2, height / 2) != 0)
     }
+}
 
-    private fun forecast(iconCode: Int, rainMm: Double): DailyWidgetStateV2 {
-        fun temperature(hour: Int) = (4 + 6 * sin((hour - 9) / 24.0 * 2 * Math.PI)).roundToInt()
-        fun rain(hour: Int) = if (hour % 24 in 9..15) rainMm * (1 + hour % 3) else 0.0
-        val days = listOf("СЕЙЧАС", "Пт", "Сб", "Вс", "Пн").mapIndexed { i, label ->
-            DayForecastItem(
-                label, 10 + i, -2 + i, 18, 220, if (rainMm > 0) 85 - i * 15 else 5, "", false, iconCode, iconCode, 60,
-                precipMm = if (i < 3) rainMm * 14 / (i + 1) else 0.0
-            )
-        }
-        return DailyWidgetStateV2(
-            cities = listOf(CityItem("Санкт-Петербург", "59.93,30.31", "UTC"), CityItem("Казань", "55.79,49.12", "UTC")),
-            locationName = "Санкт-Петербург",
-            updatedAt = "12:40",
-            updatedAtMillis = System.currentTimeMillis(),
-            currentTemperature = 9,
-            currentApparentTemperature = 6,
-            currentPressure = 1008.0,
-            currentHumidity = 84,
-            currentIconCode = iconCode,
-            currentWindSpeed = 18,
-            currentWindDirDeg = 220,
-            sunriseTime = "00:00",
-            sunsetTime = "23:59",
-            europeanAqi = 35,
-            pm25 = 8.4,
-            pm10 = 14.1,
-            no2 = 22.0,
-            o3 = 41.0,
-            pollenBirch = 12.0,
-            days = days,
-            hourlyItems = List(24) { i ->
-                val hour = (13 + i) % 24
-                HourForecastItem(
-                    "%02d:00".format(hour), temperature(hour), 18, 200 + i, if (rain(hour) > 0) 80 else 15, "", false,
-                    iconCode, 60, precipMm = rain(hour), isNight = hour !in 8..18
-                )
-            },
-            chartPoints = List(5 * 24) { i ->
-                val hour = i % 24
-                ForecastChartPoint(
-                    i / 24, hour, "", temperature(hour) + i / 24, if (rain(hour) > 0) 80 else 15, hour !in 8..18,
-                    precipMm = if (i < 72) rain(hour) / (i / 24 + 1) else 0.0
-                )
-            }
+internal fun forecast(iconCode: Int, rainMm: Double): DailyWidgetStateV2 {
+    fun temperature(hour: Int) = (4 + 6 * sin((hour - 9) / 24.0 * 2 * Math.PI)).roundToInt()
+    fun rain(hour: Int) = if (hour % 24 in 9..15) rainMm * (1 + hour % 3) else 0.0
+    val days = listOf("СЕЙЧАС", "Пт", "Сб", "Вс", "Пн").mapIndexed { i, label ->
+        DayForecastItem(
+            label, 10 + i, -2 + i, 18, 220, if (rainMm > 0) 85 - i * 15 else 5, "", false, iconCode, iconCode, 60,
+            precipMm = if (i < 3) rainMm * 14 / (i + 1) else 0.0
         )
     }
+    return DailyWidgetStateV2(
+        cities = listOf(CityItem("Санкт-Петербург", "59.93,30.31", "UTC"), CityItem("Казань", "55.79,49.12", "UTC")),
+        locationName = "Санкт-Петербург",
+        updatedAt = "12:40",
+        updatedAtMillis = System.currentTimeMillis(),
+        currentTemperature = 9,
+        currentApparentTemperature = 6,
+        currentPressure = 1008.0,
+        currentHumidity = 84,
+        currentIconCode = iconCode,
+        currentWindSpeed = 18,
+        currentWindDirDeg = 220,
+        sunriseTime = "00:00",
+        sunsetTime = "23:59",
+        europeanAqi = 35,
+        pm25 = 8.4,
+        pm10 = 14.1,
+        no2 = 22.0,
+        o3 = 41.0,
+        pollenBirch = 12.0,
+        days = days,
+        hourlyItems = List(24) { i ->
+            val hour = (13 + i) % 24
+            HourForecastItem(
+                "%02d:00".format(hour), temperature(hour), 18, 200 + i, if (rain(hour) > 0) 80 else 15, "", false,
+                iconCode, 60, precipMm = rain(hour), isNight = hour !in 8..18
+            )
+        },
+        chartPoints = List(5 * 24) { i ->
+            val hour = i % 24
+            ForecastChartPoint(
+                i / 24, hour, "", temperature(hour) + i / 24, if (rain(hour) > 0) 80 else 15, hour !in 8..18,
+                precipMm = if (i < 72) rain(hour) / (i / 24 + 1) else 0.0
+            )
+        }
+    )
 }

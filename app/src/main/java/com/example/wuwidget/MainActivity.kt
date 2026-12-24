@@ -146,7 +146,6 @@ class MainActivity : ComponentActivity() {
                 WidgetPreviewManager.refreshPreviewsIfNeeded(this@MainActivity)
             }
 
-            val hasBuildKey = BuildConfig.WU_API_KEY.isNotBlank()
             val effectiveKey = apiKey.ifBlank { BuildConfig.WU_API_KEY }.trim()
 
             suspend fun updateLocation(transform: (DailyWidgetStateV2) -> DailyWidgetStateV2) {
@@ -193,7 +192,7 @@ class MainActivity : ComponentActivity() {
 
                             localHint = if (isEnNow) "Location determined: ${placeName.ifBlank { newGeo }}. Updating forecast." else "Геолокация определена: ${placeName.ifBlank { newGeo }}. Обновляем прогноз."
                         } else {
-                            localHint = if (isEnNow) "Could not determine location. Check GPS in settings." else "Не удалось получить геопозицию. Проверьте, включен ли GPS в настройках."
+                            localHint = if (isEnNow) "Could not determine location. Check that location is turned on." else "Не удалось получить геопозицию. Проверьте, включена ли геолокация на телефоне."
                         }
                     } catch (e: Exception) {
                         localHint = if (isEnNow) "Location error: ${e.localizedMessage ?: e.message}" else "Ошибка геолокации: ${e.localizedMessage ?: e.message}"
@@ -204,11 +203,9 @@ class MainActivity : ComponentActivity() {
             }
 
             val locationPermissionLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestMultiplePermissions()
-            ) { permissions ->
-                val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
-                val coarseGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-                if (fineGranted || coarseGranted) {
+                contract = ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
                     fetchGpsLocation()
                 } else {
                     localHint = if (storedState.appLanguage == "en") "Location permission not granted." else "Разрешение на доступ к геопозиции не предоставлено."
@@ -234,23 +231,14 @@ class MainActivity : ComponentActivity() {
             }
 
             fun requestGpsWithPermission() {
-                val hasFine = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.ACCESS_FINE_LOCATION
-                ) == PackageManager.PERMISSION_GRANTED
                 val hasCoarse = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.ACCESS_COARSE_LOCATION
                 ) == PackageManager.PERMISSION_GRANTED
-                if (hasFine || hasCoarse) {
+                if (hasCoarse) {
                     fetchGpsLocation()
                 } else {
-                    locationPermissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
-                    )
+                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                 }
             }
 
@@ -804,12 +792,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.weight(1f)
                             )
                             Button(
-                                onClick = {
-                                    val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                    val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                    if (hasFine || hasCoarse) fetchGpsLocation()
-                                    else locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                                },
+                                onClick = { requestGpsWithPermission() },
                                 enabled = initialized && !isLocating,
                                 modifier = Modifier.size(48.dp),
                                 contentPadding = PaddingValues(0.dp),
@@ -915,7 +898,7 @@ class MainActivity : ComponentActivity() {
                             value = apiKey,
                             visualTransformation = PasswordVisualTransformation(),
                             onValueChange = { apiKey = it; localHint = "" },
-                            label = { Text(if (hasBuildKey) (if (isEn) "WU API Key (optional)" else "WU API Key (необязательно)") else (if (isEn) "WU API Key" else "WU API Key")) },
+                            label = { Text(if (isEn) "WU API Key (optional)" else "WU API Key (необязательно)") },
                             singleLine = true,
                             enabled = initialized,
                             modifier = Modifier.fillMaxWidth()
@@ -982,6 +965,10 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+
+                        HorizontalDivider()
+
+                        DataSources(isEn)
                     }
                 }
             }
@@ -995,13 +982,13 @@ class MainActivity : ComponentActivity() {
     ): Location? {
         if (locationManager == null) return null
 
-        val provider = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                locationManager.isProviderEnabled(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
-            locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> null
+        // Before Android 12 the GPS provider needs the precise location permission, which the app does not ask for.
+        val providers = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.GPS_PROVIDER)
         }
+        val provider = providers.firstOrNull { locationManager.isProviderEnabled(it) }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && provider != null) {
             val fresh = withTimeoutOrNull(6_000L) {
@@ -1024,13 +1011,9 @@ class MainActivity : ComponentActivity() {
             if (fresh != null) return fresh
         }
 
-        val lastGps = runCatching { locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
-        val lastNet = runCatching { locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
-        return when {
-            lastGps != null && lastNet != null -> if (lastGps.time > lastNet.time) lastGps else lastNet
-            lastGps != null -> lastGps
-            else -> lastNet
-        }
+        return providers
+            .mapNotNull { runCatching { locationManager.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.time }
     }
 
     /** Weather Underground is only asked when the free search finds nothing and there is a key. */

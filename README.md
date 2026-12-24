@@ -5,7 +5,8 @@ Android-приложение для прогноза погоды. На глав
 | Параметр | Значение |
 | --- | --- |
 | Проект | WuDailyForecast |
-| Пакет | `com.example.wuwidget` |
+| Пакет приложения | `io.github.henri13que.dailyforecast` |
+| Пакет кода | `com.example.wuwidget` |
 | Версия | 2.12.1, код 33 |
 | Минимальная версия Android | 8.0, API 26 |
 | Compile SDK и Target SDK | 37 |
@@ -38,7 +39,34 @@ Android-приложение для прогноза погоды. На глав
 
 Готовая отладочная сборка находится в `app/build/outputs/apk/debug/WeatherDiagram-v2.12.1.apk`. Для обновления поверх установленного приложения нужна та же подпись. Архив не содержит хранилищ ключей подписи, персональных настроек IDE, файла `local.properties`, APK и кэшей Gradle.
 
-Ключ WU можно ввести в самом приложении. Если задать `WU_API_KEY` в `local.properties`, сборка включит его в `BuildConfig`. Не распространяйте такой APK вместе с открытыми исходниками.
+Ключ WU можно ввести в самом приложении. Если задать `WU_API_KEY` в `local.properties`, его получит только отладочная сборка. Не распространяйте такой APK. В релизной сборке ключа нет.
+
+## Релиз для Google Play
+
+Ключ загрузки создаётся один раз и хранится вне папки проекта. Сделайте его резервную копию вместе с паролем.
+
+1. Создайте ключ в PowerShell. Программа сама спросит пароль и имя владельца.
+
+```powershell
+& "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair -v -keystore "$HOME\dailyforecast-upload.jks" -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+2. В корне проекта создайте файл `keystore.properties`. Git его не видит. Путь пишите через `/`.
+
+```properties
+storeFile=C:/Users/ИМЯ/dailyforecast-upload.jks
+storePassword=ПАРОЛЬ
+keyAlias=upload
+keyPassword=ПАРОЛЬ
+```
+
+3. Соберите файл для магазина.
+
+```powershell
+.\gradlew.bat :app:bundleRelease
+```
+
+Готовый файл: `app/build/outputs/bundle/release/app-release.aab`. Без `keystore.properties` он собирается неподписанным, и Google Play его не примет.
 
 ## Проверки
 
@@ -53,6 +81,7 @@ Android-приложение для прогноза погоды. На глав
 | Файл или каталог | Назначение |
 | --- | --- |
 | `MainActivity.kt` | Экран настроек, разрешения, выбор города |
+| `DataSources.kt` | Источники данных и ссылки, которых требуют их лицензии |
 | `cover/` | Экран погоды для внешнего дисплея раскладного телефона |
 | `network/` | Запросы к погодным сервисам |
 | `v2/WeatherSyncWorker.kt` | Обновление прогноза через WorkManager и запись наблюдений |

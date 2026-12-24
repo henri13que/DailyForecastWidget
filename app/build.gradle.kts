@@ -12,6 +12,12 @@ val localProps = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Upload key for Google Play: see "Релиз для Google Play" in README.md. Never commit this file.
+val signingProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.example.wuwidget"
     compileSdk {
@@ -21,21 +27,38 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.wuwidget"
+        // Permanent once published on Google Play. The namespace above only names the code.
+        applicationId = "io.github.henri13que.dailyforecast"
         minSdk = 26
         targetSdk = 37
         versionCode = 33
         versionName = "2.12.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
 
-        val apiKey = localProps.getProperty("WU_API_KEY", "")
-            .trim()
-            .removeSurrounding("\"")
-        buildConfigField("String", "WU_API_KEY", "\"$apiKey\"")
+    signingConfigs {
+        if (signingProps.isNotEmpty()) {
+            create("upload") {
+                storeFile = rootProject.file(signingProps.getProperty("storeFile"))
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            val apiKey = localProps.getProperty("WU_API_KEY", "")
+                .trim()
+                .removeSurrounding("\"")
+            buildConfigField("String", "WU_API_KEY", "\"$apiKey\"")
+        }
         release {
+            // A released app must not contain anyone's key; users enter their own in the settings.
+            buildConfigField("String", "WU_API_KEY", "\"\"")
+            // Without keystore.properties the release is built unsigned.
+            signingConfig = signingConfigs.findByName("upload")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
